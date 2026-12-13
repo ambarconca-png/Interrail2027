@@ -42,6 +42,7 @@ function defaultData() {
       act(berlin, 'Gut essen gehen', 'Essen & Trinken'),
       act(danzig, 'Die Werft besichtigen', 'Sightseeing', 'Gleich daneben: Europäisches Solidarność-Zentrum.'),
       act(danzig, 'Pierogi essen', 'Essen & Trinken'),
+      act(danzig, 'Wellness / Spa', 'Wellness', 'Stadt noch offen – unter „Wo?“ verschieben.'),
       act(breslau, 'Gut essen gehen', 'Essen & Trinken'),
       act(prag, 'Gut essen gehen', 'Essen & Trinken'),
     ],
@@ -272,7 +273,7 @@ function editLeg(id, preset) {
 
 /* ---------- Unternehmungen ---------- */
 let actFilter = 'all';
-const CATS = ['Sightseeing', 'Museum', 'Essen & Trinken', 'Workshop / Kurs', 'Abends', 'Ausflug', 'Sonstiges'];
+const CATS = ['Sightseeing', 'Museum', 'Essen & Trinken', 'Wellness', 'Workshop / Kurs', 'Abends', 'Ausflug', 'Sonstiges'];
 
 /* Überraschungen: Inhalt wird verschlüsselt-ähnlich (Base64) abgelegt, damit er
    in der Exportdatei nicht direkt lesbar ist. Kein echter Schutz – aber
