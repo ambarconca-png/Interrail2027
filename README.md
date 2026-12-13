@@ -1,6 +1,7 @@
 # Interrail 2027
 
-Reise-App für unsere Interrail-Tour **Berlin → Danzig → Breslau → Prag**.
+Reise-App für die Interrail-Tour von Ambar & Dällen, 2.–16. Januar 2027:
+**Bern → Berlin → Danzig → Breslau → Prag → (Nachtzug) → Bern**.
 
 Eine schlichte Web-App fürs Handy (HTML/CSS/JavaScript, kein Build-Schritt nötig).
 Sie lässt sich auf den Homescreen legen und funktioniert offline.
@@ -9,8 +10,9 @@ Sie lässt sich auf den Homescreen legen und funktioniert offline.
 
 - **Ablauf** – Stationen mit Daten, Unterkünften und den Zugverbindungen dazwischen
 - **Unternehmungen** – Ideen pro Stadt sammeln, planen und abhaken
-- **Listen** – To-dos und Packliste, mit Zuständigkeit (Ich / Dällen / Beide)
-- **Infos** – Währungsrechner (€ / zł / Kč), Mini-Sprachführer, Interrail-Tipps
+- **Überraschungen** – eine Unternehmung lässt sich als 🎁 Geschenk verstecken; die beschenkte Person sieht nur einen Hinweis und kann sie ab einem Datum (z. B. 24.12.) auspacken
+- **Listen** – To-dos, Packliste und Necessaire, mit Zuständigkeit (Ambar / Dällen / Beide)
+- **Infos** – Währungsrechner (Fr. / € / zł / Kč), Mini-Sprachführer, Interrail-Tipps
 - **Daten teilen** – Export/Import als JSON-Datei, um die Daten zwischen Handys auszutauschen
 
 Die Daten werden im Browser (`localStorage`) des jeweiligen Geräts gespeichert.
