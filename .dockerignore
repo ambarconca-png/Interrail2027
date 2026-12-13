@@ -1,0 +1,5 @@
+.git
+.github
+**/node_modules
+deploy
+README.md

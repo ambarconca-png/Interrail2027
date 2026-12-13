@@ -177,3 +177,15 @@ ul.tips li { margin-bottom: 6px; }
 .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 .conv { grid-template-columns: 1fr auto; }
 .conv-out { display: flex; gap: 16px; flex-wrap: wrap; font-size: 1.05rem; }
+
+/* Synchronisierung & Login */
+.sync { max-width: 720px; margin: 4px auto 0; font-size: .8rem; opacity: .8; }
+.sync:empty { display: none; }
+#login {
+  position: fixed; inset: 0; z-index: 50; background: var(--bg);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.login-card { width: min(360px, 100%); text-align: center; }
+.login-card h2 { margin: 4px 0; }
+.login-card input { margin: 10px 0 4px; }
+.login-error { color: var(--danger); min-height: 1.2em; margin: 4px 0 10px; }

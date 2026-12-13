@@ -88,8 +88,12 @@ function load() {
   } catch (e) { console.warn('Konnte Daten nicht laden', e); }
   return defaultData();
 }
-function save() {
+function persistLocal() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+function save() {
+  persistLocal();
+  Sync.changed();
 }
 
 /* Wer benutzt dieses Handy? Wird nur lokal gespeichert, nicht exportiert. */
@@ -559,7 +563,9 @@ function renderInfos() {
 
     <div class="section-title"><h2>🔄 Daten teilen &amp; sichern</h2></div>
     <div class="card">
-      <p class="small" style="margin-top:0">Die Daten liegen nur auf diesem Gerät. Exportiere sie, um sie an deine Reisebegleitung zu schicken oder als Backup zu sichern. Beim Import werden die Daten auf diesem Gerät ersetzt.</p>
+      <p class="small" style="margin-top:0">${Sync.mode === 'server'
+        ? 'Eure Daten werden automatisch zwischen euren Handys synchronisiert. Exportieren dient als Backup; ein Import ersetzt den gemeinsamen Stand.'
+        : 'Die Daten liegen nur auf diesem Gerät. Exportiere sie, um sie an deine Reisebegleitung zu schicken oder als Backup zu sichern. Beim Import werden die Daten auf diesem Gerät ersetzt.'}</p>
       <div class="row" style="flex-wrap:wrap">
         <button class="btn primary" id="export">Exportieren / teilen</button>
         <button class="btn ghost" id="import">Importieren</button>
@@ -674,6 +680,216 @@ function openForm(title, fields, values, onSave, onDelete) {
   if (first && !('ontouchstart' in window)) first.focus();
 }
 
+/* ---------- Synchronisierung ----------
+   Läuft die App auf dem eigenen Server, wird der Stand dort gespeichert und
+   alle 15 Sekunden abgeglichen. Haben beide Handys gleichzeitig etwas
+   geändert, werden die Änderungen pro Eintrag zusammengeführt (Drei-Wege-
+   Merge gegen den zuletzt gemeinsamen Stand). Auf GitHub Pages gibt es keinen
+   Server – dann bleibt alles lokal wie bisher. */
+const SYNC_KEY = 'interrail2027-sync';
+const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+// Vergleich unabhängig von der Reihenfolge der Felder (Postgres sortiert JSON-Felder um)
+const stable = (x) => Array.isArray(x) ? `[${x.map(stable).join(',')}]`
+  : isObj(x) ? `{${Object.keys(x).sort().filter((k) => x[k] !== undefined).map((k) => JSON.stringify(k) + ':' + stable(x[k])).join(',')}}`
+  : JSON.stringify(x);
+const same = (a, b) => stable(a) === stable(b);
+const isIdList = (x) => Array.isArray(x) && x.every((e) => isObj(e) && typeof e.id === 'string');
+const ids = (list) => (list || []).map((e) => e.id);
+
+function merge3(base, local, remote) {
+  if (same(local, base)) return remote;
+  if (same(remote, base)) return local;
+  if (same(local, remote)) return local;
+  if (isIdList(local) && isIdList(remote) && (base === undefined || isIdList(base))) {
+    const B = new Map((base || []).map((e) => [e.id, e]));
+    const L = new Map(local.map((e) => [e.id, e]));
+    const R = new Map(remote.map((e) => [e.id, e]));
+    // Reihenfolge: wer umsortiert hat, gewinnt
+    const primary = same(ids(remote), ids(base)) ? local : remote;
+    const secondary = primary === local ? remote : local;
+    const order = [...ids(primary), ...ids(secondary).filter((id) => !ids(primary).includes(id))];
+    const out = [];
+    for (const id of order) {
+      const b = B.get(id), l = L.get(id), r = R.get(id);
+      if (l && r) out.push(merge3(b, l, r));
+      else if (l) { if (!b || !same(l, b)) out.push(l); } // drüben gelöscht – ausser hier geändert
+      else if (r) { if (!b || !same(r, b)) out.push(r); } // hier gelöscht – ausser drüben geändert
+    }
+    return out;
+  }
+  if (isObj(local) && isObj(remote)) {
+    const b = isObj(base) ? base : {};
+    const out = {};
+    for (const k of new Set([...Object.keys(remote), ...Object.keys(local)])) {
+      const v = merge3(b[k], local[k], remote[k]);
+      if (v !== undefined) out[k] = v;
+    }
+    return out;
+  }
+  return local;
+}
+
+const Sync = {
+  mode: 'local',
+  state: '',
+  meta: (() => { try { return JSON.parse(localStorage.getItem(SYNC_KEY)) || null; } catch { return null; } })()
+    || { version: 0, base: null, dirty: false },
+  busy: false, again: false, timer: null, listening: false, needsRender: false,
+
+  persist() { localStorage.setItem(SYNC_KEY, JSON.stringify(this.meta)); },
+  setState(s) { this.state = s; renderSyncStatus(); },
+
+  async start() {
+    let res;
+    try { res = await fetch('api/state', { cache: 'no-store' }); }
+    catch {
+      if (this.meta.base) { this.mode = 'server'; this.setState('offline'); this.listen(); }
+      return;
+    }
+    if (res.status === 404 || !(res.headers.get('content-type') || '').includes('json')) return; // kein Server → lokal
+    this.mode = 'server';
+    this.listen();
+    if (res.status === 401) return showLogin();
+    if (!res.ok) return this.setState('error');
+    this.applyRemote(await res.json());
+    if (this.meta.dirty) this.push(); else this.setState('ok');
+  },
+
+  applyRemote({ version, data: remote }) {
+    if (remote == null) { // Server ist noch leer → unseren Stand hochladen
+      this.meta.version = version; this.meta.dirty = true; this.persist();
+      return;
+    }
+    if (version === this.meta.version && this.meta.base) return;
+    const fresh = () => JSON.parse(JSON.stringify(remote));  // eigene Kopie, base bleibt unverändert
+    if (!this.meta.base) data = fresh();                    // erstes Mal auf diesem Handy
+    else if (this.meta.dirty) data = JSON.parse(JSON.stringify(merge3(this.meta.base, data, remote)));
+    else data = fresh();
+    this.meta.base = remote; this.meta.version = version;
+    this.persist(); persistLocal();
+    requestRender();
+  },
+
+  changed() {
+    this.meta.dirty = true; this.persist();
+    if (this.mode !== 'server') return;
+    this.setState('pending');
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.push(), 600);
+  },
+
+  async push() {
+    if (this.mode !== 'server') return;
+    if (this.busy) { this.again = true; return; }
+    this.busy = true;
+    try {
+      for (let i = 0; i < 5 && this.meta.dirty; i++) {
+        const snapshot = JSON.parse(JSON.stringify(data));
+        const res = await fetch('api/state', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ baseVersion: this.meta.version, data: snapshot }),
+        });
+        if (res.status === 401) { showLogin(); return; }
+        if (res.status === 409) { this.applyRemote(await res.json()); continue; }
+        if (!res.ok) { this.setState('error'); return; }
+        this.meta.version = (await res.json()).version;
+        this.meta.base = snapshot;
+        if (same(data, snapshot)) this.meta.dirty = false;
+        this.persist();
+      }
+      this.setState(this.meta.dirty ? 'pending' : 'ok');
+    } catch {
+      this.setState('offline');
+    } finally {
+      this.busy = false;
+      if (this.again) { this.again = false; this.push(); }
+    }
+  },
+
+  async pull() {
+    if (this.mode !== 'server' || this.busy || $('#modal').open || $('#login')) return;
+    try {
+      const res = await fetch('api/state', { cache: 'no-store' });
+      if (res.status === 401) return showLogin();
+      if (!res.ok) return this.setState('error');
+      this.applyRemote(await res.json());
+      if (this.meta.dirty) this.push(); else this.setState('ok');
+    } catch {
+      this.setState('offline');
+    }
+  },
+
+  listen() {
+    if (this.listening) return;
+    this.listening = true;
+    setInterval(() => { if (document.visibilityState === 'visible') this.pull(); }, 15000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this.pull(); });
+    window.addEventListener('online', () => this.pull());
+    $('#modal').addEventListener('close', () => flushRender());
+    document.addEventListener('focusout', () => setTimeout(flushRender, 0));
+  },
+};
+
+/* Nicht neu zeichnen, während jemand gerade tippt */
+function requestRender() {
+  const a = document.activeElement;
+  if ($('#modal').open || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) { Sync.needsRender = true; return; }
+  render();
+}
+function flushRender() {
+  if (Sync.needsRender) { Sync.needsRender = false; requestRender(); }
+}
+
+function renderSyncStatus() {
+  const el = $('#sync-status');
+  if (!el) return;
+  const labels = {
+    ok: '☁️ synchronisiert',
+    pending: '⏳ wird gespeichert …',
+    offline: '📴 offline – wird später synchronisiert',
+    error: '⚠️ Synchronisierung fehlgeschlagen',
+    login: '🔒 nicht angemeldet',
+  };
+  el.textContent = Sync.mode === 'server' ? labels[Sync.state] || '' : '';
+}
+
+function showLogin() {
+  Sync.setState('login');
+  if ($('#login')) return;
+  const box = document.createElement('div');
+  box.id = 'login';
+  box.innerHTML = `
+    <form class="card login-card">
+      <div style="font-size:2.4rem">🚆</div>
+      <h2>Interrail 2027</h2>
+      <p class="muted small">Gib euer gemeinsames Reise-Passwort ein.</p>
+      <input type="password" name="password" placeholder="Passwort" autocomplete="current-password" required>
+      <p class="login-error small"></p>
+      <button class="btn primary" type="submit" style="width:100%">Anmelden</button>
+    </form>`;
+  document.body.appendChild(box);
+  const form = box.querySelector('form');
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector('button');
+    btn.disabled = true;
+    try {
+      const res = await fetch('api/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: form.password.value }),
+      });
+      if (!res.ok) throw new Error(res.status === 401 ? 'Falsches Passwort' : 'Anmeldung fehlgeschlagen');
+      box.remove();
+      await Sync.start();
+      if (!getMe()) askWho();
+    } catch (err) {
+      form.querySelector('.login-error').textContent = err.message === 'Failed to fetch' ? 'Keine Verbindung' : err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  };
+}
+
 /* ---------- Navigation ---------- */
 let current = 'ablauf';
 const VIEWS = {
@@ -700,9 +916,9 @@ document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
 });
 $('#edit-trip').onclick = editTrip;
 
-save();
+persistLocal();
 render();
-if (!getMe()) askWho();
+Sync.start().finally(() => { if (!getMe() && !$('#login')) askWho(); });
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

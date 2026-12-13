@@ -1,0 +1,11 @@
+{
+  "name": "interrail2027-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "postgres": "^3.4.5"
+  }
+}
