@@ -283,3 +283,6 @@ ul.tips li { margin-bottom: 6px; }
 .intro { margin: 4px 4px 10px; }
 
 .code-missing { border-color: var(--accent-2); }
+.card.stop { scroll-margin-top: 12px; }
+.card.flash { animation: flash 1.4s ease-out; }
+@keyframes flash { 0% { box-shadow: 0 0 0 4px var(--accent-2); } 100% { box-shadow: 0 0 0 4px transparent; } }

@@ -153,7 +153,7 @@ function renderAblauf() {
     const dates = [s.arrive && `an ${fmtDate(s.arrive)}`, s.depart && `ab ${fmtDate(s.depart)}`, n != null && `${n} ${n === 1 ? 'Nacht' : 'Nächte'}`].filter(Boolean).join(' · ');
 
     parts.push(`
-      <article class="card stop">
+      <article class="card stop" id="stop-${s.id}">
         <div class="row between">
           <div class="row"><span class="flag">${esc(s.flag)}</span>
             <div><h3>${esc(s.city)}</h3><div class="stop-dates">${dates || 'Daten noch offen'}</div></div>
@@ -430,7 +430,7 @@ function renderUnternehmungen() {
       <div class="card">
         ${acts.length ? acts.map(renderActItem).join('') : '<div class="empty">Noch keine Ideen.</div>'}
       </div>
-      ${nFixed ? `<button class="linkish small fixed-hint" data-goto-ablauf>📌 ${nFixed} fix geplant – im Ablauf ansehen →</button>` : ''}`;
+      ${nFixed ? `<button class="linkish small fixed-hint" data-goto-ablauf="${s.id}">📌 ${nFixed} fix geplant – im Ablauf ansehen →</button>` : ''}`;
   }).join('');
 
   return `<p class="muted small intro">Ideen, die ihr spontan machen könnt. Gebuchtes mit „📌 Fix eingeplant“ markieren – es erscheint dann im Ablauf.</p>
@@ -440,7 +440,11 @@ function renderUnternehmungen() {
 function bindUnternehmungen() {
   document.querySelectorAll('[data-filter]').forEach((b) => b.onclick = () => { actFilter = b.dataset.filter; render(); });
   document.querySelectorAll('[data-add-act]').forEach((b) => b.onclick = () => editAct(null, b.dataset.addAct));
-  document.querySelectorAll('[data-goto-ablauf]').forEach((b) => b.onclick = () => show('ablauf'));
+  document.querySelectorAll('[data-goto-ablauf]').forEach((b) => b.onclick = () => {
+    show('ablauf');
+    const card = document.getElementById('stop-' + b.dataset.gotoAblauf);
+    if (card) { card.scrollIntoView({ block: 'start' }); card.classList.add('flash'); }
+  });
   document.querySelectorAll('[data-edit-act]').forEach((b) => b.onclick = () => editAct(b.dataset.editAct));
   document.querySelectorAll('[data-toggle-act]').forEach((b) => b.onchange = () => {
     const a = data.activities.find((x) => x.id === b.dataset.toggleAct);
