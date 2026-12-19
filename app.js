@@ -321,25 +321,20 @@ function renderGift(a) {
   const s = a.surprise;
   const role = giftRole(a);
   if (isOpen(a)) {
+    // Ausgepackt: so kompakt wie ein normaler fixer Termin, mit 🎁 statt 📌
     const c = content(a);
+    const note = role === 'giver'
+      ? (isRevealDay(a) ? `für ${esc(s.for)}` : `🔒 für ${esc(s.for)} – ab ${new Date(s.reveal + 'T12:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}`)
+      : `Überraschung von ${esc(s.from)}`;
     return `
-      <div class="gift-open">
-        <div class="gift-open-head">
-          <span class="gift-open-icon">🎉</span>
-          <div>
-            <div class="label">${role === 'giver' ? `Überraschung für ${esc(s.for)}` : `Überraschung von ${esc(s.from)}`}</div>
-            <div class="gift-open-title">${esc(c.title)}</div>
-          </div>
+      <div class="fixed-item gift-done" ${role === 'giver' ? `data-edit-act="${a.id}" role="button" tabindex="0"` : ''}>
+        <div class="fixed-when"><div>${a.date ? fmtDate(a.date) : 'Datum offen'}</div>${a.time ? `<div class="fixed-time">${esc(a.time)}</div>` : ''}</div>
+        <div class="fixed-what">
+          <div class="title">🎁 ${esc(c.title)}</div>
+          <div class="gift-note small">${note}${role === 'giver' ? ` · <button class="linkish small" data-rewrap="${a.id}">einpacken</button>` : ''}</div>
+          ${c.notes ? `<div class="muted small">${nl2br(c.notes)}</div>` : ''}
+          ${safeUrl(c.link) ? `<a class="small" href="${esc(c.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Link ↗</a>` : ''}
         </div>
-        <div class="small">📅 ${giftWhen(a) || 'Termin folgt'}</div>
-        ${c.notes ? `<div class="small muted">${nl2br(c.notes)}</div>` : ''}
-        ${safeUrl(c.link) ? `<a class="small" href="${esc(c.link)}" target="_blank" rel="noopener">Link ↗</a>` : ''}
-        ${role === 'giver' ? `
-          <div class="muted small" style="margin-top:6px">${isRevealDay(a) ? `${esc(s.for)} kann es jetzt öffnen.` : `🔒 ${esc(s.for)} kann es ab ${fmtDate(s.reveal)} öffnen.`}</div>
-          <div class="row" style="gap:8px; margin-top:8px">
-            <button class="btn small ghost" data-rewrap="${a.id}">🎁 Wieder einpacken</button>
-            <button class="btn small ghost" data-edit-act="${a.id}">Bearbeiten</button>
-          </div>` : ''}
       </div>`;
   }
   const [h, l] = GIFT_COLORS[data.activities.filter((x) => x.surprise).indexOf(a) % GIFT_COLORS.length] || GIFT_COLORS[0];
@@ -363,8 +358,8 @@ function bindGifts() {
     el.onclick = () => openGift(el);
     el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openGift(el); } };
   });
-  document.querySelectorAll('[data-rewrap]').forEach((b) => b.onclick = () => { setOpened(b.dataset.rewrap, false); render(); });
-  document.querySelectorAll('.gift-open [data-edit-act]').forEach((b) => b.onclick = () => editAct(b.dataset.editAct));
+  document.querySelectorAll('[data-rewrap]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); setOpened(b.dataset.rewrap, false); render(); });
+  document.querySelectorAll('.gift-done[data-edit-act]').forEach((b) => b.onclick = () => editAct(b.dataset.editAct));
 }
 
 function openGift(el) {
