@@ -1,6 +1,6 @@
 // Offline-Cache: App-Dateien werden beim ersten Besuch gespeichert.
 // Bei Änderungen an den Dateien die Versionsnummer erhöhen.
-const CACHE = 'interrail2027-v14';
+const CACHE = 'interrail2027-v15';
 const PHOTO_CACHE = 'interrail2027-photos';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];

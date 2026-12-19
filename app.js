@@ -377,8 +377,8 @@ function openGift(el) {
   el.querySelector('.gift-inner').innerHTML = `<div class="gift-reveal-title">${esc(c.title)}</div><div class="small">📅 ${giftWhen(a) || 'Termin folgt'}</div>`;
   el.classList.add('opening');
   setTimeout(() => fireworks(el), 250);
-  giftShowUntil = Date.now() + 5200;
-  setTimeout(() => { giftShowUntil = 0; setOpened(a.id, true); render(); }, 5200);
+  giftShowUntil = Date.now() + 4200;
+  setTimeout(() => { giftShowUntil = 0; setOpened(a.id, true); render(); }, 4200);
 }
 
 let giftShowUntil = 0; // während ein Geschenk aufgeht, nicht neu zeichnen
@@ -487,8 +487,8 @@ function fireworks(fromEl) {
   setTimeout(() => burst(cx - r.width * 0.28, cy - 70, 70, 5.5, PALETTES[1]), 260);
   setTimeout(() => burst(cx + r.width * 0.28, cy - 95, 70, 5.5, PALETTES[2]), 480);
   setTimeout(() => burst(cx, cy - 150, 60, 5, PALETTES[3]), 700);
-  // weitere Raketen in Wellen, damit die Freude etwa 5 Sekunden dauert
-  for (let t = 1200; t <= 4200; t += 500) {
+  // weitere Raketen in Wellen, damit die Freude etwa 4 Sekunden dauert
+  for (let t = 1100; t <= 3300; t += 450) {
     setTimeout(() => {
       const x = cx + (Math.random() - 0.5) * r.width * 1.1;
       const y = cy - 40 - Math.random() * 160;
@@ -510,7 +510,7 @@ function fireworks(fromEl) {
       ctx.strokeStyle = p.color; ctx.lineWidth = p.size; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(p.px - p.vx * 2, p.py - p.vy * 2); ctx.lineTo(p.x, p.y); ctx.stroke();
     }
-    if (now - start < 6500 && (now - start < 4400 || parts.some((p) => p.life > 0))) requestAnimationFrame(frame);
+    if (now - start < 5500 && (now - start < 3500 || parts.some((p) => p.life > 0))) requestAnimationFrame(frame);
     else canvas.remove();
   })(start);
 }
