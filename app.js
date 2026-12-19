@@ -512,10 +512,10 @@ const PHRASES = [
   ['Gleis', 'Peron / Tor', 'Nástupiště / Kolej'],
 ];
 const CURRENCIES = [
-  { code: 'CHF', sym: 'Fr.', name: 'Franken' },
-  { code: 'EUR', sym: '€', name: 'Euro' },
-  { code: 'PLN', sym: 'zł', name: 'Złoty' },
-  { code: 'CZK', sym: 'Kč', name: 'Kronen' },
+  { code: 'CHF', sym: 'Fr.', name: 'Franken', flag: '🇨🇭' },
+  { code: 'EUR', sym: '€', name: 'Euro', flag: '🇩🇪' },
+  { code: 'PLN', sym: 'zł', name: 'Złoty', flag: '🇵🇱' },
+  { code: 'CZK', sym: 'Kč', name: 'Tschechische Kronen', flag: '🇨🇿' },
 ];
 
 function renderInfos() {
@@ -532,14 +532,14 @@ function renderInfos() {
     <div class="card">
       <div class="conv">
         <input type="number" inputmode="decimal" id="amount" value="10" aria-label="Betrag">
-        <select id="from-cur" aria-label="Währung" style="width:auto">${CURRENCIES.map((c) => `<option value="${c.code}">${c.code}</option>`).join('')}</select>
+        <select id="from-cur" aria-label="Währung" style="width:auto">${CURRENCIES.map((c) => `<option value="${c.code}">${c.flag} ${c.name}</option>`).join('')}</select>
       </div>
       <div id="conv-out" class="conv-out"></div>
       <div class="muted small" style="margin-top:10px">Kurse für 1 € (ungefähr, vor der Reise anpassen):</div>
       <div class="grid3" style="margin-top:6px">
         <label class="field">Franken<input type="number" step="0.01" data-rate="CHF" value="${r.CHF}"></label>
         <label class="field">Złoty<input type="number" step="0.01" data-rate="PLN" value="${r.PLN}"></label>
-        <label class="field">Kronen<input type="number" step="0.1" data-rate="CZK" value="${r.CZK}"></label>
+        <label class="field">Kronen (Kč)<input type="number" step="0.1" data-rate="CZK" value="${r.CZK}"></label>
       </div>
     </div>
 
@@ -584,7 +584,7 @@ function bindInfos() {
     const v = parseFloat(amount.value) || 0;
     const eur = rate(from.value) ? v / rate(from.value) : 0;
     out.innerHTML = CURRENCIES.filter((c) => c.code !== from.value)
-      .map((c) => `<div><strong>${fmt(eur * rate(c.code))}</strong> ${c.sym}</div>`).join('');
+      .map((c) => `<div class="conv-row"><span>${c.flag} ${c.name}</span><span><strong>${fmt(eur * rate(c.code))}</strong> ${c.sym}</span></div>`).join('');
   };
   amount.oninput = from.onchange = update;
   document.querySelectorAll('[data-rate]').forEach((el) => el.oninput = () => {

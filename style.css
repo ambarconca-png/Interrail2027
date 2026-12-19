@@ -189,3 +189,6 @@ ul.tips li { margin-bottom: 6px; }
 .login-card h2 { margin: 4px 0; }
 .login-card input { margin: 10px 0 4px; }
 .login-error { color: var(--danger); min-height: 1.2em; margin: 4px 0 10px; }
+.conv-out { display: block; }
+.conv-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.conv-row:last-child { border-bottom: 0; }
