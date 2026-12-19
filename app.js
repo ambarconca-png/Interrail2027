@@ -551,6 +551,172 @@ function editAct(id, stopId, preset = {}) {
   toggle();
 }
 
+/* ---------- Tagebuch ----------
+   Freie Einträge mit Text und Fotos. Fotos werden auf dem Handy verkleinert
+   (Vollbild 1600 px + Vorschau 480 px) und einzeln auf den Server geladen;
+   in den Reisedaten steht nur ihre Kennung. */
+const diary = () => (data.diary ||= []);
+const AUTHOR_COLORS = ['#e07a3f', '#2a9d8f', '#7b2cbf', '#1e90ff'];
+const authorColor = (name) => AUTHOR_COLORS[Math.max(0, data.trip.travelers.indexOf(name)) % AUTHOR_COLORS.length];
+const nowLocal = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return { date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, time: `${p(d.getHours())}:${p(d.getMinutes())}` }; };
+
+// Station, in der man an einem Datum ist (letzte Station mit Ankunft bis zu diesem Tag)
+function stopForDate(date) {
+  let found = null;
+  for (const s of data.stops) {
+    if (s.arrive && s.arrive <= date) found = s;
+    if (!s.arrive && s.depart && s.depart >= date && !found) found = s;
+  }
+  return found || data.stops[0];
+}
+
+function renderTagebuch() {
+  const entries = [...diary()].sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+  const days = [];
+  for (const e of entries) {
+    if (!days.length || days.at(-1).date !== e.date) days.push({ date: e.date, items: [] });
+    days.at(-1).items.push(e);
+  }
+  const me = getMe();
+  return `
+    <div class="row between diary-head">
+      <p class="muted small" style="margin:0">Eure Erlebnisse, Gedanken und Fotos – für später.</p>
+      <button class="btn primary" id="add-diary">＋ Eintrag</button>
+    </div>
+    ${days.length ? days.map((d) => `
+      <div class="section-title"><h2>${fmtDate(d.date)}</h2><span class="muted small">${esc(stopForDate(d.date)?.city.replace(/\s*\(.*\)/, '') || '')}</span></div>
+      ${d.items.map((e) => {
+        const where = stopById(e.stopId);
+        return `
+        <article class="card diary-entry">
+          <div class="row between">
+            <div class="row">
+              <span class="avatar" style="background:${authorColor(e.author)}">${esc((e.author || '?')[0])}</span>
+              <div><strong>${esc(e.author || '?')}</strong>
+                <div class="muted small">${esc(e.time || '')}${where ? ` · 📍 ${esc(where.city.replace(/\s*\(.*\)/, ''))}` : ''}</div></div>
+            </div>
+            ${e.author === me ? `<button class="btn small ghost" data-edit-diary="${e.id}">Bearbeiten</button>` : ''}
+          </div>
+          ${e.text ? `<p class="diary-text">${nl2br(e.text)}</p>` : ''}
+          ${e.photos?.length ? `<div class="photo-grid n${Math.min(e.photos.length, 3)}">${e.photos.map((p, i) => `
+            <img src="api/photos/${esc(p)}_t.jpg" alt="" loading="lazy" data-photo="${e.id}|${i}">`).join('')}</div>` : ''}
+        </article>`;
+      }).join('')}`).join('') : `
+      <div class="empty diary-empty">
+        <div style="font-size:2.5rem">📔</div>
+        Noch keine Einträge.<br>Schreibt auf, was ihr erlebt – mit Fotos.
+      </div>`}`;
+}
+
+function bindTagebuch() {
+  $('#add-diary').onclick = () => editDiary(null);
+  document.querySelectorAll('[data-edit-diary]').forEach((b) => b.onclick = () => editDiary(b.dataset.editDiary));
+  document.querySelectorAll('[data-photo]').forEach((img) => img.onclick = () => {
+    const [id, i] = img.dataset.photo.split('|');
+    openLightbox(diary().find((e) => e.id === id).photos, Number(i));
+  });
+}
+
+async function resizeImage(file, max, quality) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise((r) => c.toBlob(r, 'image/jpeg', quality));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function uploadPhoto(file) {
+  const id = uid() + uid();
+  const [full, thumb] = await Promise.all([resizeImage(file, 1600, 0.82), resizeImage(file, 480, 0.75)]);
+  for (const [name, blob] of [[`${id}.jpg`, full], [`${id}_t.jpg`, thumb]]) {
+    const res = await fetch('api/photos/' + name, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+    if (!res.ok) throw new Error(res.status === 401 ? 'Nicht angemeldet' : 'Hochladen fehlgeschlagen');
+  }
+  return id;
+}
+const deletePhoto = (id) => Promise.all([`${id}.jpg`, `${id}_t.jpg`].map((n) => {
+  if (window.caches) caches.open('interrail2027-photos').then((c) => c.delete(new URL('api/photos/' + n, location.href))).catch(() => {});
+  return fetch('api/photos/' + n, { method: 'DELETE' }).catch(() => {});
+}));
+
+function editDiary(id) {
+  const me = getMe();
+  if (!me) { askWho(); return; }
+  const now = nowLocal();
+  const e = id ? diary().find((x) => x.id === id) : { text: '', photos: [], ...now, stopId: stopForDate(now.date)?.id };
+  const canPhotos = Sync.mode === 'server';
+  openForm(id ? 'Eintrag bearbeiten' : 'Neuer Tagebuch-Eintrag', [
+    { key: 'text', label: 'Was habt ihr erlebt?', type: 'textarea', placeholder: 'Heute …' },
+    ...(canPhotos ? [{ key: 'photos', label: 'Fotos', type: 'photos' }] : []),
+    { row: [{ key: 'date', label: 'Datum', type: 'date' }, { key: 'time', label: 'Uhrzeit', type: 'time' }] },
+    { key: 'stopId', label: 'Wo?', type: 'select', options: data.stops.map((s) => ({ value: s.id, label: s.city })) },
+  ], e, async (v) => {
+    const photos = v.photos || { keep: e.photos || [], files: [] };
+    if (!v.text && !photos.keep.length && !photos.files.length) { alert('Schreib etwas oder füge ein Foto hinzu.'); return false; }
+    let uploaded = [];
+    try {
+      for (const f of photos.files) uploaded.push(await uploadPhoto(f));
+    } catch (err) {
+      uploaded.forEach(deletePhoto);
+      alert(`${err.message}. Fürs Hochladen von Fotos braucht es Internet – versuch es gleich nochmal.`);
+      return false;
+    }
+    (e.photos || []).filter((p) => !photos.keep.includes(p)).forEach(deletePhoto);
+    const target = id ? e : { id: uid(), author: me };
+    Object.assign(target, { text: v.text, date: v.date || now.date, time: v.time, stopId: v.stopId, photos: [...photos.keep, ...uploaded] });
+    if (!id) diary().push(target);
+  }, id ? () => {
+    if (!confirm('Diesen Eintrag mit allen Fotos löschen?')) return false;
+    (e.photos || []).forEach(deletePhoto);
+    data.diary = diary().filter((x) => x.id !== id);
+  } : null);
+}
+
+function openLightbox(photos, index) {
+  const box = document.createElement('div');
+  box.className = 'lightbox';
+  box.innerHTML = `
+    <img alt="">
+    ${photos.length > 1 ? '<button class="lb-prev" aria-label="Vorheriges Foto">‹</button><button class="lb-next" aria-label="Nächstes Foto">›</button>' : ''}
+    <button class="lb-close" aria-label="Schliessen">✕</button>
+    <div class="lb-count"></div>`;
+  const img = box.querySelector('img');
+  const showAt = (i) => {
+    index = (i + photos.length) % photos.length;
+    img.src = `api/photos/${photos[index]}_t.jpg`; // Vorschau sofort, Vollbild danach
+    const full = new Image();
+    full.onload = () => { if (img.dataset.want === photos[index]) img.src = full.src; };
+    img.dataset.want = photos[index];
+    full.src = `api/photos/${photos[index]}.jpg`;
+    box.querySelector('.lb-count').textContent = photos.length > 1 ? `${index + 1} / ${photos.length}` : '';
+  };
+  const close = () => { box.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = (ev) => { if (ev.key === 'Escape') close(); if (ev.key === 'ArrowLeft') showAt(index - 1); if (ev.key === 'ArrowRight') showAt(index + 1); };
+  box.onclick = (ev) => {
+    if (ev.target.closest('.lb-prev')) showAt(index - 1);
+    else if (ev.target.closest('.lb-next')) showAt(index + 1);
+    else close();
+  };
+  let x0 = null;
+  box.ontouchstart = (ev) => { x0 = ev.touches[0].clientX; };
+  box.ontouchend = (ev) => {
+    if (x0 === null) return;
+    const dx = ev.changedTouches[0].clientX - x0; x0 = null;
+    if (Math.abs(dx) > 50 && photos.length > 1) { ev.preventDefault(); showAt(index + (dx < 0 ? 1 : -1)); }
+  };
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(box);
+  showAt(index);
+}
+
 /* ---------- Listen ---------- */
 function renderListen() {
   const travelers = data.trip.travelers;
@@ -816,6 +982,13 @@ function openForm(title, fields, values, onSave, onDelete) {
     const v = values?.[f.key];
     const req = f.required ? 'required' : '';
     const ph = f.placeholder ? `placeholder="${esc(f.placeholder)}"` : '';
+    if (f.type === 'photos') return `
+      <div class="field photo-field" data-key="${f.key}">
+        <div>${esc(f.label)}</div>
+        <div class="photo-picks">${(v || []).map((id) => `
+          <div class="photo-pick" data-id="${esc(id)}"><img src="api/photos/${esc(id)}_t.jpg" alt=""><button type="button" class="photo-x" aria-label="Foto entfernen">✕</button></div>`).join('')}</div>
+        <label class="btn ghost small photo-add">📷 Fotos hinzufügen<input type="file" accept="image/*" multiple hidden></label>
+      </div>`;
     if (f.type === 'checkbox') return `<label class="inline"${f.group ? ` data-group="${f.group}"` : ''}><input type="checkbox" name="${f.key}" ${v ? 'checked' : ''}> ${esc(f.label)}</label>`;
     let input;
     if (f.type === 'textarea') input = `<textarea name="${f.key}" ${ph}>${esc(v)}</textarea>`;
@@ -825,6 +998,28 @@ function openForm(title, fields, values, onSave, onDelete) {
   };
   $('#modal-fields').innerHTML = fields.map((f) => f.row ? `<div class="grid2"${f.group ? ` data-group="${f.group}"` : ''}>${f.row.map(fieldHtml).join('')}</div>` : fieldHtml(f)).join('');
   const flat = fields.flatMap((f) => f.row || [f]);
+  // Foto-Felder: vorhandene Fotos entfernen, neue auswählen (mit Vorschau)
+  document.querySelectorAll('#modal-fields .photo-field').forEach((pf) => {
+    pf._files = [];
+    const picks = pf.querySelector('.photo-picks');
+    picks.onclick = (e) => {
+      const x = e.target.closest('.photo-x');
+      if (!x) return;
+      const pick = x.closest('.photo-pick');
+      if (pick.dataset.file) { pf._files = pf._files.filter((f) => f !== pick._file); URL.revokeObjectURL(pick.querySelector('img').src); }
+      pick.remove();
+    };
+    pf.querySelector('input[type=file]').onchange = (e) => {
+      for (const file of e.target.files) {
+        pf._files.push(file);
+        const div = document.createElement('div');
+        div.className = 'photo-pick'; div.dataset.file = '1'; div._file = file;
+        div.innerHTML = `<img src="${URL.createObjectURL(file)}" alt=""><button type="button" class="photo-x" aria-label="Foto entfernen">✕</button>`;
+        picks.appendChild(div);
+      }
+      e.target.value = '';
+    };
+  });
 
   const del = $('#modal-delete');
   del.style.display = onDelete ? '' : 'none';
@@ -838,10 +1033,21 @@ function openForm(title, fields, values, onSave, onDelete) {
     const form = e.target;
     const out = {};
     flat.forEach((f) => {
+      if (f.type === 'photos') {
+        const pf = form.querySelector(`.photo-field[data-key="${f.key}"]`);
+        out[f.key] = { keep: [...pf.querySelectorAll('.photo-pick[data-id]')].map((p) => p.dataset.id), files: pf._files };
+        return;
+      }
       const el = form.elements[f.key];
       out[f.key] = f.type === 'checkbox' ? el.checked : el.value.trim();
     });
-    if ((await onSave(out)) === false) return;
+    const btn = $('#modal-save'), label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Speichern …';
+    try {
+      if ((await onSave(out)) === false) return;
+    } finally {
+      btn.disabled = false; btn.textContent = label;
+    }
     save(); modal.close(); render();
   };
   modal.showModal();
@@ -1064,6 +1270,7 @@ let current = 'ablauf';
 const VIEWS = {
   ablauf: [renderAblauf, bindAblauf],
   unternehmungen: [renderUnternehmungen, bindUnternehmungen],
+  tagebuch: [renderTagebuch, bindTagebuch],
   listen: [renderListen, bindListen],
   infos: [renderInfos, bindInfos],
 };

@@ -22,6 +22,7 @@ const SECURE_COOKIE = process.env.NODE_ENV === 'production';
 const SESSION_COOKIE = 'ir_session';
 const SESSION_DAYS = 365;
 const MAX_BODY = 2 * 1024 * 1024;
+const MAX_PHOTO = 6 * 1024 * 1024;
 
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL fehlt');
 if (APP_PASSWORD.length < 8) throw new Error('APP_PASSWORD fehlt oder ist kürzer als 8 Zeichen');
@@ -38,6 +39,11 @@ async function migrate() {
   await sql`create table if not exists sessions (
     token_hash text primary key,
     expires_at timestamptz not null
+  )`;
+  await sql`create table if not exists photos (
+    name text primary key,
+    data bytea not null,
+    created_at timestamptz not null default now()
   )`;
   await sql`insert into trip_state (id, version, data) values (1, 0, null) on conflict do nothing`;
   await sql`delete from sessions where expires_at < now()`;
@@ -57,15 +63,20 @@ function send(res, status, body, headers = {}) {
   res.end(isJson ? JSON.stringify(body) : body);
 }
 
-async function readJson(req) {
+async function readBody(req, limit) {
   const chunks = [];
   let size = 0;
   for await (const c of req) {
     size += c.length;
-    if (size > MAX_BODY) throw Object.assign(new Error('zu gross'), { status: 413 });
+    if (size > limit) throw Object.assign(new Error('zu gross'), { status: 413 });
     chunks.push(c);
   }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); }
+  return Buffer.concat(chunks);
+}
+
+async function readJson(req) {
+  const body = await readBody(req, MAX_BODY);
+  try { return JSON.parse(body.toString('utf8') || '{}'); }
   catch { throw Object.assign(new Error('ungültiges JSON'), { status: 400 }); }
 }
 
@@ -109,6 +120,32 @@ async function api(req, res, pathname) {
   }
 
   if (!(await isLoggedIn(req))) return send(res, 401, { error: 'Nicht angemeldet' });
+
+  // Tagebuch-Fotos: JPEGs, vom Handy schon verkleinert (Vollbild + Vorschau)
+  const photo = pathname.match(/^\/api\/photos\/([a-z0-9]{8,32}(?:_t)?\.jpg)$/);
+  if (photo) {
+    const name = photo[1];
+    if (req.method === 'GET') {
+      const [row] = await sql`select data from photos where name = ${name}`;
+      if (!row) return send(res, 404, { error: 'Foto nicht gefunden' });
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=31536000, immutable' });
+      return res.end(row.data);
+    }
+    if (req.method === 'PUT') {
+      const body = await readBody(req, MAX_PHOTO);
+      if (body.length < 4 || body[0] !== 0xff || body[1] !== 0xd8 || body[2] !== 0xff) {
+        return send(res, 400, { error: 'Nur JPEG-Bilder' });
+      }
+      await sql`insert into photos (name, data) values (${name}, ${body})
+        on conflict (name) do update set data = excluded.data`;
+      return send(res, 201, { ok: true });
+    }
+    if (req.method === 'DELETE') {
+      await sql`delete from photos where name = ${name}`;
+      return send(res, 200, { ok: true });
+    }
+    return send(res, 405, { error: 'Methode nicht erlaubt' });
+  }
 
   if (pathname === '/api/state' && req.method === 'GET') {
     const [row] = await sql`select version, data from trip_state where id = 1`;
