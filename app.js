@@ -148,7 +148,8 @@ function renderAblauf() {
   data.stops.forEach((s, i) => {
     const n = nights(s.arrive, s.depart);
     const st = s.stay || {};
-    const acts = data.activities.filter((a) => a.stopId === s.id);
+    const acts = data.activities.filter((a) => a.stopId === s.id && !a.surprise);
+    const gifts = data.activities.filter((a) => a.stopId === s.id && a.surprise).sort(byDateTime);
     const done = acts.filter((a) => a.done).length;
     const dates = [s.arrive && `an ${fmtDate(s.arrive)}`, s.depart && `ab ${fmtDate(s.depart)}`, n != null && `${n} ${n === 1 ? 'Nacht' : 'Nächte'}`].filter(Boolean).join(' · ');
 
@@ -173,6 +174,11 @@ function renderAblauf() {
             ${st.notes ? `<div class="small">${nl2br(st.notes)}</div>` : ''}
           ` : `<span class="muted small">+ Unterkunft eintragen</span>`}
         </div>`}
+        ${gifts.length ? `
+        <div class="sub-block">
+          <div class="label">Überraschung${gifts.length > 1 ? 'en' : ''}</div>
+          ${gifts.map(renderGift).join('')}
+        </div>` : ''}
         ${s.home && acts.length === 0 ? '' : `
         <div class="sub-block">
           <div class="label">Unternehmungen</div>
@@ -217,6 +223,7 @@ function bindAblauf() {
   });
   document.querySelectorAll('[data-goto-acts]').forEach((b) => b.onclick = () => { actFilter = b.dataset.gotoActs; show('unternehmungen'); });
   $('#add-stop').onclick = () => editStop(null);
+  bindGifts();
 }
 
 function editStop(id) {
@@ -290,36 +297,97 @@ const decodeSecret = (s) => {
 const content = (a) => a.surprise ? decodeSecret(a.secret) : { title: a.title, notes: a.notes, link: a.link };
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const isRevealDay = (a) => !a.surprise.reveal || todayISO() >= a.surprise.reveal;
-/* 'open'    → normal anzeigen
-   'giver'   → normal anzeigen, mit Hinweis „geheim für …“
-   'wrapped' → Empfänger, Tag ist da: auspacken
-   'locked'  → Empfänger (oder unbekannt), noch zu früh */
-function surpriseState(a) {
-  if (!a.surprise) return 'open';
+/* Ob ein Geschenk geöffnet ist, merkt sich jedes Handy selbst (wird nicht
+   synchronisiert) – so kann Ambar in die Überraschung hineinschauen, ohne
+   dass sie bei Dällen aufgeht. */
+const OPENED_KEY = 'interrail2027-opened';
+const openedIds = () => { try { return new Set(JSON.parse(localStorage.getItem(OPENED_KEY)) || []); } catch { return new Set(); } };
+function setOpened(id, on) {
+  const ids = openedIds();
+  on ? ids.add(id) : ids.delete(id);
+  localStorage.setItem(OPENED_KEY, JSON.stringify([...ids]));
+}
+function giftRole(a) {
   const me = getMe();
-  if (me && me !== a.surprise.for) return 'giver';
-  if (a.surprise.opened) return 'open';
-  if (me && isRevealDay(a)) return 'wrapped';
-  return 'locked';
+  if (!me) return 'unknown';
+  return me === a.surprise.for ? 'recipient' : 'giver';
+}
+const canOpen = (a) => giftRole(a) === 'giver' || (giftRole(a) === 'recipient' && isRevealDay(a));
+const isOpen = (a) => canOpen(a) && openedIds().has(a.id);
+const giftWhen = (a) => [a.date && fmtDate(a.date), a.time && esc(a.time)].filter(Boolean).join(' · ');
+const byDateTime = (a, b) => (a.date || '9').localeCompare(b.date || '9') || (a.time || '').localeCompare(b.time || '');
+const GIFT_COLORS = [[350, 70], [150, 45], [215, 60], [275, 45], [25, 75]];
+
+function renderGift(a) {
+  const s = a.surprise;
+  const role = giftRole(a);
+  if (isOpen(a)) {
+    const c = content(a);
+    return `
+      <div class="gift-open">
+        <div class="gift-open-head">
+          <span class="gift-open-icon">🎉</span>
+          <div>
+            <div class="label">${role === 'giver' ? `Überraschung für ${esc(s.for)}` : `Überraschung von ${esc(s.from)}`}</div>
+            <div class="gift-open-title">${esc(c.title)}</div>
+          </div>
+        </div>
+        <div class="small">📅 ${giftWhen(a) || 'Termin folgt'}</div>
+        ${c.notes ? `<div class="small muted">${nl2br(c.notes)}</div>` : ''}
+        ${safeUrl(c.link) ? `<a class="small" href="${esc(c.link)}" target="_blank" rel="noopener">Link ↗</a>` : ''}
+        ${role === 'giver' ? `
+          <div class="muted small" style="margin-top:6px">${isRevealDay(a) ? `${esc(s.for)} kann es jetzt öffnen.` : `🔒 ${esc(s.for)} kann es ab ${fmtDate(s.reveal)} öffnen.`}</div>
+          <div class="row" style="gap:8px; margin-top:8px">
+            <button class="btn small ghost" data-rewrap="${a.id}">🎁 Wieder einpacken</button>
+            <button class="btn small ghost" data-edit-act="${a.id}">Bearbeiten</button>
+          </div>` : ''}
+      </div>`;
+  }
+  const [h, l] = GIFT_COLORS[data.activities.filter((x) => x.surprise).indexOf(a) % GIFT_COLORS.length] || GIFT_COLORS[0];
+  return `
+    <div class="gift-card ${canOpen(a) ? 'can-open' : ''}" data-gift="${a.id}" style="--h:${h}; --l:${l}%" role="button" tabindex="0" aria-label="Überraschung öffnen">
+      <div class="gift-inner"></div>
+      <div class="flap flap-l"></div><div class="flap flap-r"></div>
+      <div class="ribbon ribbon-v"></div><div class="ribbon ribbon-h"></div>
+      <div class="bow">🎀</div>
+      <div class="gift-tag">
+        <div class="gift-tag-title">Für ${esc(s.for)} 🤍</div>
+        <div>📅 ${giftWhen(a) || 'Termin folgt'}</div>
+        ${s.teaser ? `<div>${esc(s.teaser)}</div>` : ''}
+        <div class="gift-hint">${canOpen(a) ? 'Antippen zum Öffnen' : ''}</div>
+      </div>
+    </div>`;
+}
+
+function bindGifts() {
+  document.querySelectorAll('[data-gift]').forEach((el) => {
+    el.onclick = () => openGift(el);
+    el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openGift(el); } };
+  });
+  document.querySelectorAll('[data-rewrap]').forEach((b) => b.onclick = () => { setOpened(b.dataset.rewrap, false); render(); });
+  document.querySelectorAll('.gift-open [data-edit-act]').forEach((b) => b.onclick = () => editAct(b.dataset.editAct));
+}
+
+function openGift(el) {
+  const a = data.activities.find((x) => x.id === el.dataset.gift);
+  if (!a || el.classList.contains('opening')) return;
+  const hint = el.querySelector('.gift-hint');
+  if (!canOpen(a)) {
+    el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
+    if (!getMe()) { hint.textContent = 'Wähle unter Infos aus, wer du bist.'; return; }
+    const days = Math.ceil((new Date(a.surprise.reveal + 'T00:00:00') - new Date(todayISO() + 'T00:00:00')) / 86400000);
+    hint.textContent = `Noch ${days} ${days === 1 ? 'Tag' : 'Tage'} Geduld – öffnet sich am ${fmtDate(a.surprise.reveal)} 🎄`;
+    return;
+  }
+  const c = content(a);
+  el.querySelector('.gift-inner').innerHTML = `<div class="gift-reveal-title">${esc(c.title)}</div><div class="small">📅 ${giftWhen(a) || 'Termin folgt'}</div>`;
+  el.classList.add('opening');
+  setTimeout(confetti, 350);
+  setTimeout(() => { setOpened(a.id, true); render(); }, 1600);
 }
 
 function renderActItem(a) {
-  const st = surpriseState(a);
-  const s = a.surprise;
-  if (st === 'locked' || st === 'wrapped') {
-    return `
-      <div class="gift ${st}">
-        <div class="gift-icon">🎁</div>
-        <div class="gift-text">
-          <div class="title">Überraschung von ${esc(s.from || 'jemandem')}</div>
-          ${s.teaser ? `<div class="small">${nl2br(s.teaser)}</div>` : ''}
-          ${a.date ? `<div class="small">📅 ${fmtDate(a.date)}</div>` : ''}
-          ${st === 'locked'
-            ? `<div class="small muted">${getMe() ? `Lässt sich am ${fmtDate(s.reveal)} öffnen.` : 'Wähle unter Infos aus, wer du bist.'}</div>`
-            : `<button class="btn primary small" data-unwrap="${a.id}" style="margin-top:6px">Auspacken!</button>`}
-        </div>
-      </div>`;
-  }
+  if (a.surprise) return `<div class="act-gift">${renderGift(a)}</div>`;
   const c = content(a);
   return `
     <div class="check-item ${a.done ? 'done' : ''}">
@@ -327,10 +395,8 @@ function renderActItem(a) {
       <div class="text" data-edit-act="${a.id}">
         <div class="title">${esc(c.title)}</div>
         <div class="row" style="flex-wrap:wrap; gap:6px; margin-top:2px">
-          ${st === 'giver' ? `<span class="badge gift-badge">🎁 geheim für ${esc(s.for)}${s.reveal && !isRevealDay(a) ? ' bis ' + fmtDate(s.reveal, false) : ''}</span>` : ''}
-          ${s && st === 'open' ? `<span class="badge gift-badge">🎁 von ${esc(s.from)}</span>` : ''}
           ${a.cat ? `<span class="badge cat">${esc(a.cat)}</span>` : ''}
-          ${a.date ? `<span class="muted small">${fmtDate(a.date)}</span>` : ''}
+          ${a.date || a.time ? `<span class="muted small">${giftWhen(a)}</span>` : ''}
         </div>
         ${c.notes ? `<div class="muted small">${nl2br(c.notes)}</div>` : ''}
         ${safeUrl(c.link) ? `<a class="small" href="${esc(c.link)}" target="_blank" rel="noopener">Link ↗</a>` : ''}
@@ -346,7 +412,7 @@ function renderUnternehmungen() {
 
   const groups = stops.filter((s) => actFilter === 'all' || s.id === actFilter).map((s) => {
     const acts = data.activities.filter((a) => a.stopId === s.id)
-      .sort((a, b) => a.done - b.done || (a.date || '9').localeCompare(b.date || '9'));
+      .sort((a, b) => !!b.surprise - !!a.surprise || a.done - b.done || byDateTime(a, b));
     return `
       <div class="section-title"><h2>${esc(s.flag)} ${esc(s.city)}</h2>
         <button class="btn small ghost" data-add-act="${s.id}">+ Idee</button></div>
@@ -366,11 +432,7 @@ function bindUnternehmungen() {
     const a = data.activities.find((x) => x.id === b.dataset.toggleAct);
     a.done = b.checked; save(); render();
   });
-  document.querySelectorAll('[data-unwrap]').forEach((b) => b.onclick = () => {
-    const a = data.activities.find((x) => x.id === b.dataset.unwrap);
-    a.surprise.opened = true; save(); render();
-    confetti();
-  });
+  bindGifts();
 }
 
 function confetti() {
@@ -403,6 +465,7 @@ function editAct(id, stopId) {
     { key: 'stopId', label: 'Wo?', type: 'select', options: data.stops.map((x) => ({ value: x.id, label: x.city })) },
     { row: [{ key: 'cat', label: 'Kategorie', type: 'select', options: CATS.map((x) => ({ value: x, label: x })) },
             { key: 'date', label: 'Geplant am', type: 'date' }] },
+    { key: 'time', label: 'Uhrzeit', placeholder: 'z. B. 19:20 oder „frei“' },
     { key: 'link', label: 'Link', type: 'url', placeholder: 'https://…' },
     { key: 'notes', label: 'Notizen (Öffnungszeiten, Preis …)', type: 'textarea' },
     { key: 'done', label: 'Erledigt', type: 'checkbox' },
@@ -412,10 +475,11 @@ function editAct(id, stopId) {
     { key: 'sTeaser', label: 'Hinweis, den man vorher schon sieht (optional)', placeholder: 'z. B. „Zieh bequeme Kleider an“', group: 'gift-detail' },
   ], values, (v) => {
     const target = id ? a : { id: uid() };
-    Object.assign(target, { stopId: v.stopId, cat: v.cat, date: v.date, done: v.done });
+    Object.assign(target, { stopId: v.stopId, cat: v.cat, date: v.date, time: v.time, done: v.done });
     const inner = { title: v.title, notes: v.notes, link: v.link };
     if (v.isSurprise) {
-      target.surprise = { ...(a.surprise || {}), for: v.sFor, from: a.surprise?.from || me || 'jemandem', reveal: v.sReveal, teaser: v.sTeaser, opened: false };
+      target.surprise = { ...(a.surprise || {}), for: v.sFor, from: a.surprise?.from || me || 'jemandem', reveal: v.sReveal, teaser: v.sTeaser };
+      delete target.surprise.opened;
       target.secret = encodeSecret(inner);
       Object.assign(target, { title: '', notes: '', link: '' });
     } else {
