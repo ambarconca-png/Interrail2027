@@ -381,7 +381,7 @@ function openGift(el) {
   const c = content(a);
   el.querySelector('.gift-inner').innerHTML = `<div class="gift-reveal-title">${esc(c.title)}</div><div class="small">📅 ${giftWhen(a) || 'Termin folgt'}</div>`;
   el.classList.add('opening');
-  setTimeout(confetti, 350);
+  setTimeout(() => fireworks(el), 250);
   setTimeout(() => { setOpened(a.id, true); render(); }, 1600);
 }
 
@@ -453,20 +453,61 @@ function bindUnternehmungen() {
   bindGifts();
 }
 
-function confetti() {
-  const box = document.createElement('div');
-  box.className = 'confetti';
-  const bits = ['🎉', '✨', '🎁', '❤️', '🚆', '⭐'];
-  for (let i = 0; i < 40; i++) {
-    const s = document.createElement('span');
-    s.textContent = bits[i % bits.length];
-    s.style.left = Math.random() * 100 + 'vw';
-    s.style.animationDelay = Math.random() * 0.6 + 's';
-    s.style.fontSize = 16 + Math.random() * 20 + 'px';
-    box.appendChild(s);
-  }
-  document.body.appendChild(box);
-  setTimeout(() => box.remove(), 3500);
+/* Kleines Feuerwerk, das aus dem Geschenk heraus nach aussen springt */
+function fireworks(fromEl) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const r = fromEl.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height * 0.34; // bei der Schleife
+  const dpr = window.devicePixelRatio || 1;
+  const canvas = document.createElement('canvas');
+  canvas.className = 'fireworks';
+  canvas.width = innerWidth * dpr; canvas.height = innerHeight * dpr;
+  document.body.appendChild(canvas);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  const PALETTES = [  // kräftige Farben, damit es auch auf hellem Hintergrund leuchtet
+    ['#f5b700', '#ff7b00', '#ffd23f'],
+    ['#e63946', '#ff4d8d', '#c9184a'],
+    ['#1e90ff', '#00b4d8', '#7b2cbf'],
+    ['#2a9d8f', '#52b788', '#f5b700'],
+  ];
+  const parts = [];
+  const burst = (x, y, n, speed, palette) => {
+    for (let i = 0; i < n; i++) {
+      const a = (Math.PI * 2 * i) / n + Math.random() * 0.2;
+      const v = speed * (0.55 + Math.random() * 0.6);
+      parts.push({
+        x, y, px: x, py: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+        life: 1, decay: 0.012 + Math.random() * 0.012,
+        size: 1.6 + Math.random() * 1.8, color: palette[i % palette.length],
+        twinkle: Math.random() < 0.35,
+      });
+    }
+  };
+  // Hauptexplosion aus dem Geschenk, danach zwei kleinere darüber
+  burst(cx, cy, 110, 7.5, PALETTES[0]);
+  setTimeout(() => burst(cx - r.width * 0.28, cy - 70, 70, 5.5, PALETTES[1]), 260);
+  setTimeout(() => burst(cx + r.width * 0.28, cy - 95, 70, 5.5, PALETTES[2]), 480);
+  setTimeout(() => burst(cx, cy - 150, 60, 5, PALETTES[3]), 700);
+
+  const start = performance.now();
+  (function frame(now) {
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    for (const p of parts) {
+      if (p.life <= 0) continue;
+      p.px = p.x; p.py = p.y;
+      p.vx *= 0.965; p.vy = p.vy * 0.965 + 0.09; // Luftwiderstand + Schwerkraft
+      p.x += p.vx; p.y += p.vy;
+      p.life -= p.decay;
+      const alpha = Math.max(0, p.life) * (p.twinkle ? 0.5 + Math.random() * 0.5 : 1);
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = p.color; ctx.lineWidth = p.size; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(p.px - p.vx * 2, p.py - p.vy * 2); ctx.lineTo(p.x, p.y); ctx.stroke();
+    }
+    if (now - start < 2600 && (now - start < 800 || parts.some((p) => p.life > 0))) requestAnimationFrame(frame);
+    else canvas.remove();
+  })(start);
 }
 
 function editAct(id, stopId, preset = {}) {

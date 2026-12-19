@@ -286,3 +286,4 @@ ul.tips li { margin-bottom: 6px; }
 .card.stop { scroll-margin-top: 12px; }
 .card.flash { animation: flash 1.4s ease-out; }
 @keyframes flash { 0% { box-shadow: 0 0 0 4px var(--accent-2); } 100% { box-shadow: 0 0 0 4px transparent; } }
+.fireworks { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 100; }
