@@ -332,7 +332,7 @@ function renderGift(a) {
         <div class="fixed-what">
           <div class="title">🎁 ${esc(c.title)}</div>
           <div class="gift-note small">${note}${role === 'giver' ? ` · <button class="linkish small" data-rewrap="${a.id}">einpacken</button>` : ''}</div>
-          ${c.notes ? `<div class="muted small">${nl2br(c.notes)}</div>` : ''}
+          ${c.notes ? `<details class="note-toggle small" onclick="event.stopPropagation()"><summary>Notiz</summary><div class="muted">${nl2br(c.notes)}</div></details>` : ''}
           ${safeUrl(c.link) ? `<a class="small" href="${esc(c.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Link ↗</a>` : ''}
         </div>
       </div>`;
@@ -377,9 +377,11 @@ function openGift(el) {
   el.querySelector('.gift-inner').innerHTML = `<div class="gift-reveal-title">${esc(c.title)}</div><div class="small">📅 ${giftWhen(a) || 'Termin folgt'}</div>`;
   el.classList.add('opening');
   setTimeout(() => fireworks(el), 250);
-  setTimeout(() => { setOpened(a.id, true); render(); }, 1600);
+  giftShowUntil = Date.now() + 5200;
+  setTimeout(() => { giftShowUntil = 0; setOpened(a.id, true); render(); }, 5200);
 }
 
+let giftShowUntil = 0; // während ein Geschenk aufgeht, nicht neu zeichnen
 const isFixed = (a) => !!(a.fixed || a.surprise);
 
 function renderFixedItem(a) {
@@ -391,7 +393,7 @@ function renderFixedItem(a) {
       <div class="fixed-when"><div>${d}</div>${t ? `<div class="fixed-time">${t}</div>` : ''}</div>
       <div class="fixed-what">
         <div class="title">📌 ${esc(c.title)}</div>
-        ${c.notes ? `<div class="muted small">${nl2br(c.notes)}</div>` : ''}
+        ${c.notes ? `<details class="note-toggle small" onclick="event.stopPropagation()"><summary>Notiz</summary><div class="muted">${nl2br(c.notes)}</div></details>` : ''}
         ${safeUrl(c.link) ? `<a class="small" href="${esc(c.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Link ↗</a>` : ''}
       </div>
     </div>`;
@@ -404,7 +406,7 @@ function renderActItem(a) {
       <input type="checkbox" data-toggle-act="${a.id}" ${a.done ? 'checked' : ''} aria-label="erledigt">
       <div class="text" data-edit-act="${a.id}">
         <div class="title">${esc(c.title)}</div>
-        ${c.notes ? `<div class="muted small">${nl2br(c.notes)}</div>` : ''}
+        ${c.notes ? `<details class="note-toggle small" onclick="event.stopPropagation()"><summary>Notiz</summary><div class="muted">${nl2br(c.notes)}</div></details>` : ''}
         ${safeUrl(c.link) ? `<a class="small" href="${esc(c.link)}" target="_blank" rel="noopener">Link ↗</a>` : ''}
       </div>
     </div>`;
@@ -485,6 +487,14 @@ function fireworks(fromEl) {
   setTimeout(() => burst(cx - r.width * 0.28, cy - 70, 70, 5.5, PALETTES[1]), 260);
   setTimeout(() => burst(cx + r.width * 0.28, cy - 95, 70, 5.5, PALETTES[2]), 480);
   setTimeout(() => burst(cx, cy - 150, 60, 5, PALETTES[3]), 700);
+  // weitere Raketen in Wellen, damit die Freude etwa 5 Sekunden dauert
+  for (let t = 1200; t <= 4200; t += 500) {
+    setTimeout(() => {
+      const x = cx + (Math.random() - 0.5) * r.width * 1.1;
+      const y = cy - 40 - Math.random() * 160;
+      burst(x, y, 55 + Math.floor(Math.random() * 30), 4.5 + Math.random() * 2, PALETTES[Math.floor(Math.random() * PALETTES.length)]);
+    }, t);
+  }
 
   const start = performance.now();
   (function frame(now) {
@@ -500,7 +510,7 @@ function fireworks(fromEl) {
       ctx.strokeStyle = p.color; ctx.lineWidth = p.size; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(p.px - p.vx * 2, p.py - p.vy * 2); ctx.lineTo(p.x, p.y); ctx.stroke();
     }
-    if (now - start < 2600 && (now - start < 800 || parts.some((p) => p.life > 0))) requestAnimationFrame(frame);
+    if (now - start < 6500 && (now - start < 4400 || parts.some((p) => p.life > 0))) requestAnimationFrame(frame);
     else canvas.remove();
   })(start);
 }
@@ -1208,6 +1218,7 @@ const Sync = {
 /* Nicht neu zeichnen, während jemand gerade tippt */
 function requestRender() {
   const a = document.activeElement;
+  if (Date.now() < giftShowUntil) { Sync.needsRender = true; setTimeout(flushRender, giftShowUntil - Date.now() + 50); return; }
   if ($('#modal').open || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) { Sync.needsRender = true; return; }
   render();
 }

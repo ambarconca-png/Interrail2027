@@ -329,3 +329,13 @@ ul.tips li { margin-bottom: 6px; }
 .lb-prev { left: 10px; top: 50%; transform: translateY(-50%); }
 .lb-next { right: 10px; top: 50%; transform: translateY(-50%); }
 .lb-count { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 16px); color: #fff; font-size: .9rem; opacity: .8; }
+
+/* Notiz zum Aufklappen (Ideen & fixe Termine) */
+.note-toggle { margin-top: 2px; }
+.note-toggle summary {
+  display: inline-block; cursor: pointer; list-style: none; color: var(--accent, #1f3a5f); text-decoration: underline;
+}
+.note-toggle summary::-webkit-details-marker { display: none; }
+.note-toggle summary::before { content: '📝 '; text-decoration: none; display: inline-block; margin-right: 2px; }
+.note-toggle[open] summary { margin-bottom: 4px; }
+.note-toggle > div { white-space: normal; line-height: 1.45; }
