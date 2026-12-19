@@ -148,9 +148,8 @@ function renderAblauf() {
   data.stops.forEach((s, i) => {
     const n = nights(s.arrive, s.depart);
     const st = s.stay || {};
-    const acts = data.activities.filter((a) => a.stopId === s.id && !a.surprise);
-    const gifts = data.activities.filter((a) => a.stopId === s.id && a.surprise).sort(byDateTime);
-    const done = acts.filter((a) => a.done).length;
+    const fixed = data.activities.filter((a) => a.stopId === s.id && isFixed(a)).sort(byDateTime);
+    const ideas = data.activities.filter((a) => a.stopId === s.id && !isFixed(a));
     const dates = [s.arrive && `an ${fmtDate(s.arrive)}`, s.depart && `ab ${fmtDate(s.depart)}`, n != null && `${n} ${n === 1 ? 'Nacht' : 'Nächte'}`].filter(Boolean).join(' · ');
 
     parts.push(`
@@ -174,15 +173,14 @@ function renderAblauf() {
             ${st.notes ? `<div class="small">${nl2br(st.notes)}</div>` : ''}
           ` : `<span class="muted small">+ Unterkunft eintragen</span>`}
         </div>`}
-        ${gifts.length ? `
+        ${s.home && !fixed.length && !ideas.length ? '' : `
         <div class="sub-block">
-          <div class="label">Überraschung${gifts.length > 1 ? 'en' : ''}</div>
-          ${gifts.map(renderGift).join('')}
-        </div>` : ''}
-        ${s.home && acts.length === 0 ? '' : `
-        <div class="sub-block">
-          <div class="label">Unternehmungen</div>
-          <button class="linkish small" data-goto-acts="${s.id}">${acts.length ? `${done}/${acts.length} erledigt – ansehen →` : '+ Ideen sammeln'}</button>
+          <div class="label">Fix geplant</div>
+          ${fixed.map(renderFixedItem).join('')}
+          <div class="row between" style="margin-top:6px">
+            <button class="linkish small" data-add-fixed="${s.id}">+ Termin</button>
+            <button class="linkish small" data-goto-acts="${s.id}">💡 ${ideas.length ? `${ideas.length} ${ideas.length === 1 ? 'Idee' : 'Ideen'}` : 'Ideen sammeln'} →</button>
+          </div>
         </div>`}
       </article>`);
 
@@ -223,6 +221,8 @@ function bindAblauf() {
   });
   document.querySelectorAll('[data-goto-acts]').forEach((b) => b.onclick = () => { actFilter = b.dataset.gotoActs; show('unternehmungen'); });
   $('#add-stop').onclick = () => editStop(null);
+  document.querySelectorAll('[data-add-fixed]').forEach((b) => b.onclick = () => editAct(null, b.dataset.addFixed, { fixed: true }));
+  document.querySelectorAll('.fixed-item[data-edit-act]').forEach((b) => b.onclick = () => editAct(b.dataset.editAct));
   bindGifts();
 }
 
@@ -284,7 +284,6 @@ function editLeg(id, preset) {
 
 /* ---------- Unternehmungen ---------- */
 let actFilter = 'all';
-const CATS = ['Sightseeing', 'Museum', 'Essen & Trinken', 'Wellness', 'Workshop / Kurs', 'Abends', 'Ausflug', 'Sonstiges'];
 
 /* Überraschungen: Inhalt wird verschlüsselt-ähnlich (Base64) abgelegt, damit er
    in der Exportdatei nicht direkt lesbar ist. Kein echter Schutz – aber
@@ -386,18 +385,30 @@ function openGift(el) {
   setTimeout(() => { setOpened(a.id, true); render(); }, 1600);
 }
 
+const isFixed = (a) => !!(a.fixed || a.surprise);
+
+function renderFixedItem(a) {
+  if (a.surprise) return renderGift(a);
+  const c = content(a);
+  const [d, t] = [a.date ? fmtDate(a.date) : 'Datum offen', a.time ? esc(a.time) : ''];
+  return `
+    <div class="fixed-item" data-edit-act="${a.id}" role="button" tabindex="0">
+      <div class="fixed-when"><div>${d}</div>${t ? `<div class="fixed-time">${t}</div>` : ''}</div>
+      <div class="fixed-what">
+        <div class="title">📌 ${esc(c.title)}</div>
+        ${c.notes ? `<div class="muted small">${nl2br(c.notes)}</div>` : ''}
+        ${safeUrl(c.link) ? `<a class="small" href="${esc(c.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Link ↗</a>` : ''}
+      </div>
+    </div>`;
+}
+
 function renderActItem(a) {
-  if (a.surprise) return `<div class="act-gift">${renderGift(a)}</div>`;
   const c = content(a);
   return `
     <div class="check-item ${a.done ? 'done' : ''}">
       <input type="checkbox" data-toggle-act="${a.id}" ${a.done ? 'checked' : ''} aria-label="erledigt">
       <div class="text" data-edit-act="${a.id}">
         <div class="title">${esc(c.title)}</div>
-        <div class="row" style="flex-wrap:wrap; gap:6px; margin-top:2px">
-          ${a.cat ? `<span class="badge cat">${esc(a.cat)}</span>` : ''}
-          ${a.date || a.time ? `<span class="muted small">${giftWhen(a)}</span>` : ''}
-        </div>
         ${c.notes ? `<div class="muted small">${nl2br(c.notes)}</div>` : ''}
         ${safeUrl(c.link) ? `<a class="small" href="${esc(c.link)}" target="_blank" rel="noopener">Link ↗</a>` : ''}
       </div>
@@ -405,28 +416,31 @@ function renderActItem(a) {
 }
 
 function renderUnternehmungen() {
-  const stops = data.stops.filter((s) => !s.home || data.activities.some((a) => a.stopId === s.id));
+  const stops = data.stops.filter((s) => !s.home || data.activities.some((a) => a.stopId === s.id && !isFixed(a)));
   if (actFilter !== 'all' && !stopById(actFilter)) actFilter = 'all';
   const chips = [`<button class="chip ${actFilter === 'all' ? 'active' : ''}" data-filter="all">Alle</button>`,
     ...stops.map((s) => `<button class="chip ${actFilter === s.id ? 'active' : ''}" data-filter="${s.id}">${esc(s.flag)} ${esc(s.city.replace(/\s*\(.*\)/, ''))}</button>`)].join('');
 
   const groups = stops.filter((s) => actFilter === 'all' || s.id === actFilter).map((s) => {
-    const acts = data.activities.filter((a) => a.stopId === s.id)
-      .sort((a, b) => !!b.surprise - !!a.surprise || a.done - b.done || byDateTime(a, b));
+    const acts = data.activities.filter((a) => a.stopId === s.id && !isFixed(a)).sort((a, b) => a.done - b.done);
+    const nFixed = data.activities.filter((a) => a.stopId === s.id && isFixed(a)).length;
     return `
       <div class="section-title"><h2>${esc(s.flag)} ${esc(s.city)}</h2>
         <button class="btn small ghost" data-add-act="${s.id}">+ Idee</button></div>
       <div class="card">
         ${acts.length ? acts.map(renderActItem).join('') : '<div class="empty">Noch keine Ideen.</div>'}
-      </div>`;
+      </div>
+      ${nFixed ? `<button class="linkish small fixed-hint" data-goto-ablauf>📌 ${nFixed} fix geplant – im Ablauf ansehen →</button>` : ''}`;
   }).join('');
 
-  return `<div class="chips">${chips}</div>${groups || '<div class="empty">Noch keine Unternehmungen eingetragen.</div>'}`;
+  return `<p class="muted small intro">Ideen, die ihr spontan machen könnt. Gebuchtes mit „📌 Fix eingeplant“ markieren – es erscheint dann im Ablauf.</p>
+    <div class="chips">${chips}</div>${groups || '<div class="empty">Noch keine Ideen eingetragen.</div>'}`;
 }
 
 function bindUnternehmungen() {
   document.querySelectorAll('[data-filter]').forEach((b) => b.onclick = () => { actFilter = b.dataset.filter; render(); });
   document.querySelectorAll('[data-add-act]').forEach((b) => b.onclick = () => editAct(null, b.dataset.addAct));
+  document.querySelectorAll('[data-goto-ablauf]').forEach((b) => b.onclick = () => show('ablauf'));
   document.querySelectorAll('[data-edit-act]').forEach((b) => b.onclick = () => editAct(b.dataset.editAct));
   document.querySelectorAll('[data-toggle-act]').forEach((b) => b.onchange = () => {
     const a = data.activities.find((x) => x.id === b.dataset.toggleAct);
@@ -451,48 +465,50 @@ function confetti() {
   setTimeout(() => box.remove(), 3500);
 }
 
-function editAct(id, stopId) {
-  const me = getMe();
-  const others = data.trip.travelers.filter((t) => t !== me);
+function editAct(id, stopId, preset = {}) {
   const a = id ? data.activities.find((x) => x.id === id)
-    : { stopId, title: '', cat: 'Sightseeing', date: '', notes: '', link: '', done: false };
+    : { stopId, title: '', date: '', time: '', notes: '', link: '', done: false, fixed: false, ...preset };
   const c = content(a);
-  const s = a.surprise || {};
-  const values = { ...a, ...c, isSurprise: !!a.surprise, sFor: s.for || others[0] || '', sReveal: s.reveal || '2026-12-24', sTeaser: s.teaser || '' };
+  const s = a.surprise;
+  const values = { ...a, ...c, fixed: isFixed(a), sReveal: s?.reveal || '', sTeaser: s?.teaser || '' };
+  const title = s ? `🎁 Überraschung für ${s.for}` : id ? (isFixed(a) ? 'Fixer Termin' : 'Idee') : (a.fixed ? 'Neuer Termin' : 'Neue Idee');
 
-  openForm(id ? 'Unternehmung' : 'Neue Unternehmung', [
+  openForm(title, [
     { key: 'title', label: 'Was?', required: true },
     { key: 'stopId', label: 'Wo?', type: 'select', options: data.stops.map((x) => ({ value: x.id, label: x.city })) },
-    { row: [{ key: 'cat', label: 'Kategorie', type: 'select', options: CATS.map((x) => ({ value: x, label: x })) },
-            { key: 'date', label: 'Geplant am', type: 'date' }] },
-    { key: 'time', label: 'Uhrzeit', placeholder: 'z. B. 19:20 oder „frei“' },
+    ...(s ? [] : [{ key: 'fixed', label: '📌 Fix eingeplant (gebucht) – steht dann im Ablauf', type: 'checkbox' }]),
+    { row: [{ key: 'date', label: 'Datum', type: 'date' }, { key: 'time', label: 'Uhrzeit', placeholder: '19:20 oder „frei“' }], group: 'fix-detail' },
     { key: 'link', label: 'Link', type: 'url', placeholder: 'https://…' },
-    { key: 'notes', label: 'Notizen (Öffnungszeiten, Preis …)', type: 'textarea' },
-    { key: 'done', label: 'Erledigt', type: 'checkbox' },
-    { key: 'isSurprise', label: '🎁 Als Überraschung verstecken', type: 'checkbox', group: 'gift' },
-    { row: [{ key: 'sFor', label: 'Für', type: 'select', options: data.trip.travelers.map((t) => ({ value: t, label: t })) },
-            { key: 'sReveal', label: 'Öffnen ab', type: 'date' }], group: 'gift-detail' },
-    { key: 'sTeaser', label: 'Hinweis, den man vorher schon sieht (optional)', placeholder: 'z. B. „Zieh bequeme Kleider an“', group: 'gift-detail' },
+    { key: 'notes', label: 'Notizen (Adresse, Preis, Buchungsnr. …)', type: 'textarea' },
+    ...(s ? [
+      { key: 'sReveal', label: `${s.for} kann es öffnen ab`, type: 'date' },
+      { key: 'sTeaser', label: 'Hinweis, den man vorher schon sieht (optional)', placeholder: 'z. B. „Badesachen mitnehmen“' },
+    ] : []),
   ], values, (v) => {
-    const target = id ? a : { id: uid() };
-    Object.assign(target, { stopId: v.stopId, cat: v.cat, date: v.date, time: v.time, done: v.done });
+    const target = id ? a : { id: uid(), done: false };
+    const fixed = s ? true : v.fixed;
+    Object.assign(target, { stopId: v.stopId, fixed, date: fixed ? v.date : '', time: fixed ? v.time : '' });
+    delete target.cat;
     const inner = { title: v.title, notes: v.notes, link: v.link };
-    if (v.isSurprise) {
-      target.surprise = { ...(a.surprise || {}), for: v.sFor, from: a.surprise?.from || me || 'jemandem', reveal: v.sReveal, teaser: v.sTeaser };
+    if (s) {
+      target.surprise = { ...s, reveal: v.sReveal, teaser: v.sTeaser };
       delete target.surprise.opened;
       target.secret = encodeSecret(inner);
-      Object.assign(target, { title: '', notes: '', link: '' });
     } else {
-      delete target.surprise; delete target.secret;
       Object.assign(target, inner);
     }
     if (!id) data.activities.push(target);
-  }, id ? () => { data.activities = data.activities.filter((x) => x.id !== id); } : null);
+  }, id ? () => {
+    if (s && !confirm('Diese Überraschung wirklich löschen?')) return false;
+    data.activities = data.activities.filter((x) => x.id !== id);
+  } : null);
 
-  // Geschenk-Felder nur zeigen, wenn die Checkbox aktiv ist
-  const cb = document.querySelector('#modal-fields input[name=isSurprise]');
-  const toggle = () => document.querySelectorAll('#modal-fields [data-group="gift-detail"]').forEach((el) => el.style.display = cb.checked ? '' : 'none');
-  cb.onchange = toggle; toggle();
+  // Datum/Uhrzeit nur bei fixen Terminen zeigen
+  const cb = document.querySelector('#modal-fields input[name=fixed]');
+  const toggle = () => document.querySelectorAll('#modal-fields [data-group="fix-detail"]')
+    .forEach((el) => el.style.display = !cb || cb.checked ? '' : 'none');
+  if (cb) cb.onchange = toggle;
+  toggle();
 }
 
 /* ---------- Listen ---------- */

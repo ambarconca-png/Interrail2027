@@ -266,3 +266,15 @@ ul.tips li { margin-bottom: 6px; }
 .conv-out { display: block; }
 .conv-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .conv-row:last-child { border-bottom: 0; }
+
+/* Fixe Termine im Ablauf */
+.fixed-item {
+  display: flex; gap: 12px; padding: 10px 12px; margin: 8px 0; cursor: pointer;
+  border-radius: 12px; background: var(--bg); border: 1px solid var(--line);
+}
+.fixed-when { min-width: 86px; font-size: .82rem; color: var(--muted); }
+.fixed-time { font-weight: 700; color: var(--ink); font-size: .95rem; }
+.fixed-what { flex: 1; }
+.fixed-what .title { font-weight: 600; }
+.fixed-hint { display: block; margin: -4px 4px 8px; }
+.intro { margin: 4px 4px 10px; }
