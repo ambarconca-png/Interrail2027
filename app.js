@@ -604,8 +604,9 @@ function renderInfos() {
   return `
     <div class="section-title"><h2>👤 Dieses Handy</h2></div>
     <div class="card row between">
-      <span>Gehört: <strong>${esc(me || 'noch nicht ausgewählt')}</strong></span>
-      <button class="btn small ghost" id="who">Ändern</button>
+      <span>Gehört: <strong>${esc(me || 'noch nicht ausgewählt')}</strong>
+        ${whoLockedUntil() ? `<br><span class="muted small">🔒 Änderbar ab ${fmtDate(whoLockedUntil())}</span>` : ''}</span>
+      ${whoLockedUntil() ? '' : '<button class="btn small ghost" id="who">Ändern</button>'}
     </div>
 
     <div class="section-title"><h2>💱 Währungsrechner</h2></div>
@@ -656,7 +657,7 @@ function renderInfos() {
 }
 
 function bindInfos() {
-  $('#who').onclick = askWho;
+  if ($('#who')) $('#who').onclick = askWho;
   const amount = $('#amount'), from = $('#from-cur'), out = $('#conv-out');
   const fmt = (n) => n.toLocaleString('de-CH', { maximumFractionDigits: 2 });
   const rate = (code) => code === 'EUR' ? 1 : data.settings.rates[code] || 0;
@@ -700,7 +701,20 @@ function bindInfos() {
   };
 }
 
+/* Wer eine noch verpackte Überraschung bekommt, kann das Handy nicht auf
+   eine andere Person umstellen, bis sich die Überraschung öffnen lässt. */
+function whoLockedUntil() {
+  const me = getMe();
+  if (!me) return '';
+  const pending = data.activities
+    .filter((a) => a.surprise && a.surprise.for === me && !isRevealDay(a))
+    .map((a) => a.surprise.reveal).sort();
+  return pending[0] || '';
+}
+
 function askWho() {
+  const until = whoLockedUntil();
+  if (until) { alert(`Das geht erst ab ${fmtDate(until)} 🎁 – sonst wäre die Überraschung ja keine mehr.`); return; }
   openForm('Wer benutzt dieses Handy?', [
     { key: 'me', label: 'Ich bin …', type: 'select', options: data.trip.travelers.map((t) => ({ value: t, label: t })) },
   ], { me: getMe() || data.trip.travelers[0] }, (v) => setMe(v.me));
