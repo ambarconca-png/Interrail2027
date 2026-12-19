@@ -25,7 +25,9 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
+  touch-action: manipulation; /* kein Zoom durch doppeltes Antippen */
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background: var(--bg);
   color: var(--ink);
@@ -128,6 +130,7 @@ main { max-width: 720px; margin: 0 auto; padding: 12px; }
 .btn.small { padding: 6px 10px; font-size: .85rem; }
 input, select, textarea {
   width: 100%; font: inherit; padding: 10px; border-radius: 10px;
+  font-size: 16px; /* unter 16px zoomt Safari auf dem iPhone beim Antippen hinein */
   border: 1px solid var(--line); background: var(--bg); color: var(--ink);
 }
 textarea { min-height: 80px; resize: vertical; }
@@ -278,3 +281,5 @@ ul.tips li { margin-bottom: 6px; }
 .fixed-what .title { font-weight: 600; }
 .fixed-hint { display: block; margin: -4px 4px 8px; }
 .intro { margin: 4px 4px 10px; }
+
+.code-missing { border-color: var(--accent-2); }

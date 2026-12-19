@@ -604,10 +604,21 @@ function renderInfos() {
   return `
     <div class="section-title"><h2>👤 Dieses Handy</h2></div>
     <div class="card row between">
-      <span>Gehört: <strong>${esc(me || 'noch nicht ausgewählt')}</strong>
-        ${whoLockedUntil() ? `<br><span class="muted small">🔒 Änderbar ab ${fmtDate(whoLockedUntil())}</span>` : ''}</span>
-      ${whoLockedUntil() ? '' : '<button class="btn small ghost" id="who">Ändern</button>'}
+      <span>Gehört: <strong>${esc(me || 'noch nicht ausgewählt')}</strong></span>
+      <button class="btn small ghost" id="who">Ändern</button>
     </div>
+    ${me && pendingGiftsFrom(me).length ? `
+    <div class="card ${codeHash(me) ? '' : 'code-missing'}">
+      <div class="row between">
+        <div>
+          <strong>🔑 Dein Überraschungs-Code</strong>
+          <div class="muted small">${codeHash(me)
+            ? 'Ohne diesen Code kann niemand auf deine Ansicht wechseln, bis die Überraschungen offen sind.'
+            : 'Noch nicht festgelegt – im Moment kann jedes Handy auf deine Ansicht wechseln.'}</div>
+        </div>
+        <button class="btn small ${codeHash(me) ? 'ghost' : 'primary'}" id="set-code">${codeHash(me) ? 'Ändern' : 'Festlegen'}</button>
+      </div>
+    </div>` : ''}
 
     <div class="section-title"><h2>💱 Währungsrechner</h2></div>
     <div class="card">
@@ -657,7 +668,8 @@ function renderInfos() {
 }
 
 function bindInfos() {
-  if ($('#who')) $('#who').onclick = askWho;
+  $('#who').onclick = askWho;
+  if ($('#set-code')) $('#set-code').onclick = setGiverCode;
   const amount = $('#amount'), from = $('#from-cur'), out = $('#conv-out');
   const fmt = (n) => n.toLocaleString('de-CH', { maximumFractionDigits: 2 });
   const rate = (code) => code === 'EUR' ? 1 : data.settings.rates[code] || 0;
@@ -701,23 +713,46 @@ function bindInfos() {
   };
 }
 
-/* Wer eine noch verpackte Überraschung bekommt, kann das Handy nicht auf
-   eine andere Person umstellen, bis sich die Überraschung öffnen lässt. */
-function whoLockedUntil() {
-  const me = getMe();
-  if (!me) return '';
-  const pending = data.activities
-    .filter((a) => a.surprise && a.surprise.for === me && !isRevealDay(a))
-    .map((a) => a.surprise.reveal).sort();
-  return pending[0] || '';
+/* Wer noch verpackte Überraschungen verschenkt, kann sich einen Code geben.
+   Bis die Überraschungen offen sind, lässt sich das Handy nur mit diesem Code
+   auf diese Person umstellen. Gespeichert wird nur ein Hash des Codes. */
+async function hashCode(code) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('interrail2027-code:' + code.trim()));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
+const codeHash = (person) => data.settings.codes?.[person] || '';
+// Überraschungen, die diese Person verschenkt und die noch nicht offen sind
+const pendingGiftsFrom = (person) => data.activities.filter((a) => a.surprise && a.surprise.from === person && !isRevealDay(a));
+const needsCode = (person) => person !== getMe() && !!codeHash(person) && pendingGiftsFrom(person).length > 0;
 
 function askWho() {
-  const until = whoLockedUntil();
-  if (until) { alert(`Das geht erst ab ${fmtDate(until)} 🎁 – sonst wäre die Überraschung ja keine mehr.`); return; }
+  const people = data.trip.travelers;
   openForm('Wer benutzt dieses Handy?', [
-    { key: 'me', label: 'Ich bin …', type: 'select', options: data.trip.travelers.map((t) => ({ value: t, label: t })) },
-  ], { me: getMe() || data.trip.travelers[0] }, (v) => setMe(v.me));
+    { key: 'me', label: 'Ich bin …', type: 'select', options: people.map((t) => ({ value: t, label: t })) },
+    { key: 'code', label: '🔑 Code', type: 'password', placeholder: 'Nur nötig bis zu den Überraschungen', group: 'who-code' },
+  ], { me: getMe() || people[0], code: '' }, async (v) => {
+    if (needsCode(v.me) && (await hashCode(v.code)) !== codeHash(v.me)) {
+      alert('Falscher Code.');
+      return false;
+    }
+    setMe(v.me);
+  });
+  const sel = document.querySelector('#modal-fields select[name=me]');
+  const toggle = () => document.querySelectorAll('#modal-fields [data-group="who-code"]')
+    .forEach((el) => el.style.display = needsCode(sel.value) ? '' : 'none');
+  sel.onchange = toggle; toggle();
+}
+
+function setGiverCode() {
+  const me = getMe();
+  openForm(`🔑 Code für ${me}`, [
+    { key: 'code', label: 'Neuer Code (mind. 4 Zeichen)', type: 'password', required: true },
+    { key: 'code2', label: 'Code wiederholen', type: 'password', required: true },
+  ], {}, async (v) => {
+    if (v.code.length < 4) { alert('Der Code braucht mindestens 4 Zeichen.'); return false; }
+    if (v.code !== v.code2) { alert('Die beiden Codes sind nicht gleich.'); return false; }
+    data.settings.codes = { ...(data.settings.codes || {}), [me]: await hashCode(v.code) };
+  });
 }
 
 /* ---------- Reise bearbeiten ---------- */
@@ -758,7 +793,7 @@ function openForm(title, fields, values, onSave, onDelete) {
     save(); modal.close(); render();
   };
   $('#modal-cancel').onclick = () => modal.close();
-  $('#modal-form').onsubmit = (e) => {
+  $('#modal-form').onsubmit = async (e) => {
     e.preventDefault();
     const form = e.target;
     const out = {};
@@ -766,7 +801,7 @@ function openForm(title, fields, values, onSave, onDelete) {
       const el = form.elements[f.key];
       out[f.key] = f.type === 'checkbox' ? el.checked : el.value.trim();
     });
-    onSave(out);
+    if ((await onSave(out)) === false) return;
     save(); modal.close(); render();
   };
   modal.showModal();
