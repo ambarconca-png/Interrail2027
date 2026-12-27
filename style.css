@@ -306,7 +306,8 @@ ul.tips li { margin-bottom: 6px; }
 .photo-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; cursor: zoom-in; background: var(--line); }
 .photo-grid.n1 img { aspect-ratio: 4 / 3; }
 .diary-empty { padding: 48px 16px; line-height: 1.6; }
-.photo-field { margin-bottom: 10px; font-size: .85rem; color: var(--muted); }
+.photo-field, .doc-field { margin-bottom: 10px; font-size: .85rem; color: var(--muted); }
+.doc-pick, .doc-field .photo-add { font-size: 1rem; }
 .photo-picks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0; }
 .photo-picks:empty { display: none; }
 .photo-pick { position: relative; }
@@ -339,3 +340,20 @@ ul.tips li { margin-bottom: 6px; }
 .note-toggle summary::before { content: '📝 '; text-decoration: none; display: inline-block; margin-right: 2px; }
 .note-toggle[open] summary { margin-bottom: 4px; }
 .note-toggle > div { white-space: normal; line-height: 1.45; }
+
+/* Dokumente (Tickets, Buchungen) */
+.doc-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.doc-link {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+  padding: 4px 10px; border-radius: 999px; font-size: .85rem; text-decoration: none;
+  background: var(--bg, #f4f1ea); border: 1px solid var(--line, #e5dfd3); color: var(--accent);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.doc-picks { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.doc-picks:empty { display: none; }
+.doc-pick {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 6px 6px 10px; border-radius: 10px; background: var(--bg, #f4f1ea); color: var(--text, inherit);
+}
+.doc-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-pick .photo-x { position: static; flex-shrink: 0; }

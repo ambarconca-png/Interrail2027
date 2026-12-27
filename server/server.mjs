@@ -23,6 +23,12 @@ const SESSION_COOKIE = 'ir_session';
 const SESSION_DAYS = 365;
 const MAX_BODY = 2 * 1024 * 1024;
 const MAX_PHOTO = 6 * 1024 * 1024;
+const MAX_FILE = 20 * 1024 * 1024;
+// Erlaubte Dokumente (Tickets, Buchungsbestätigungen). Typ nach Endung, nicht nach Angabe des Handys.
+const FILE_TYPES = {
+  pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
+  gif: 'image/gif', heic: 'image/heic', pkpass: 'application/vnd.apple.pkpass',
+};
 
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL fehlt');
 if (APP_PASSWORD.length < 8) throw new Error('APP_PASSWORD fehlt oder ist kürzer als 8 Zeichen');
@@ -39,6 +45,11 @@ async function migrate() {
   await sql`create table if not exists sessions (
     token_hash text primary key,
     expires_at timestamptz not null
+  )`;
+  await sql`create table if not exists files (
+    name text primary key,
+    data bytea not null,
+    created_at timestamptz not null default now()
   )`;
   await sql`create table if not exists photos (
     name text primary key,
@@ -142,6 +153,36 @@ async function api(req, res, pathname) {
     }
     if (req.method === 'DELETE') {
       await sql`delete from photos where name = ${name}`;
+      return send(res, 200, { ok: true });
+    }
+    return send(res, 405, { error: 'Methode nicht erlaubt' });
+  }
+
+  // Dokumente zu Terminen, Zügen und Unterkünften (z. B. Tickets als PDF)
+  const file = pathname.match(/^\/api\/files\/([a-z0-9]{8,32}\.([a-z0-9]{2,6}))$/);
+  if (file && FILE_TYPES[file[2]]) {
+    const name = file[1];
+    if (req.method === 'GET') {
+      const [row] = await sql`select data from files where name = ${name}`;
+      if (!row) return send(res, 404, { error: 'Dokument nicht gefunden' });
+      res.writeHead(200, {
+        'Content-Type': FILE_TYPES[file[2]],
+        'Content-Disposition': 'inline',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': 'sandbox',
+        'Cache-Control': 'private, max-age=31536000, immutable',
+      });
+      return res.end(row.data);
+    }
+    if (req.method === 'PUT') {
+      const body = await readBody(req, MAX_FILE);
+      if (!body.length) return send(res, 400, { error: 'Leere Datei' });
+      await sql`insert into files (name, data) values (${name}, ${body})
+        on conflict (name) do update set data = excluded.data`;
+      return send(res, 201, { ok: true });
+    }
+    if (req.method === 'DELETE') {
+      await sql`delete from files where name = ${name}`;
       return send(res, 200, { ok: true });
     }
     return send(res, 405, { error: 'Methode nicht erlaubt' });

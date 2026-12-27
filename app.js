@@ -171,6 +171,7 @@ function renderAblauf() {
             <div class="muted small">${[st.checkin && 'Check-in ' + esc(st.checkin), st.price && esc(st.price)].filter(Boolean).join(' · ')}</div>
             ${safeUrl(st.link) ? `<div class="small"><a href="${esc(st.link)}" target="_blank" rel="noopener">Buchung öffnen ↗</a></div>` : ''}
             ${st.notes ? `<div class="small">${nl2br(st.notes)}</div>` : ''}
+            ${docLinks(st.docs)}
           ` : `<span class="muted small">+ Unterkunft eintragen</span>`}
         </div>`}
         ${s.home && !fixed.length && !ideas.length ? '' : `
@@ -197,6 +198,7 @@ function renderAblauf() {
             </div>
             <div class="muted small">${esc(stopName(leg.fromId).replace(/\s*\(.*\)/, ''))} → ${esc(stopName(leg.toId).replace(/\s*\(.*\)/, ''))}${leg.date ? ' · ' + fmtDate(leg.date) : ''}${times ? ' · ' + esc(times) : ''}</div>
             ${leg.notes ? `<div class="small">${nl2br(leg.notes)}</div>` : ''}
+            ${docLinks(leg.docs)}
           </div>`);
       } else {
         parts.push(`<div class="leg add" data-add-leg="${s.id}|${next.id}">+ Zugverbindung eintragen</div>`);
@@ -247,6 +249,9 @@ function editStop(id) {
     }
   }, id ? () => {
     if (!confirm(`${s.city} mit Unterkunft und Unternehmungen löschen?`)) return false;
+    deleteDocs(s.stay?.docs);
+    data.legs.filter((l) => l.fromId === id || l.toId === id).forEach((l) => deleteDocs(l.docs));
+    data.activities.filter((a) => a.stopId === id).forEach((a) => deleteDocs(content(a).docs));
     data.stops = data.stops.filter((x) => x.id !== id);
     data.legs = data.legs.filter((l) => l.fromId !== id && l.toId !== id);
     data.activities = data.activities.filter((a) => a.stopId !== id);
@@ -263,7 +268,13 @@ function editStay(stopId) {
     { key: 'link', label: 'Link zur Buchung', type: 'url', placeholder: 'https://…' },
     { key: 'booked', label: 'Gebucht', type: 'checkbox' },
     { key: 'notes', label: 'Notizen (Buchungsnr., Code fürs Tor …)', type: 'textarea' },
-  ], s.stay, (v) => { Object.assign(s.stay, v); }, s.stay.name ? () => {
+    ...(canDocs() ? [{ key: 'docs', label: 'Dokumente (Buchungsbestätigung …)', type: 'docs' }] : []),
+  ], s.stay, async (v) => {
+    const docs = await saveDocs(s.stay.docs || [], v.docs);
+    if (docs === false) return false;
+    Object.assign(s.stay, v, { docs });
+  }, s.stay.name ? () => {
+    deleteDocs(s.stay.docs);
     s.stay = { name: '', address: '', link: '', price: '', checkin: '', booked: false, notes: '' };
   } : null);
 }
@@ -276,10 +287,81 @@ function editLeg(id, preset) {
     { row: [{ key: 'dep', label: 'Abfahrt', type: 'time' }, { key: 'arr', label: 'Ankunft', type: 'time' }] },
     { key: 'booked', label: 'Platz reserviert', type: 'checkbox' },
     { key: 'notes', label: 'Notizen (Gleis, Wagen/Platz, Umstieg …)', type: 'textarea' },
-  ], leg, (v) => {
-    Object.assign(leg, v);
+    ...(canDocs() ? [{ key: 'docs', label: 'Tickets / Reservierung', type: 'docs' }] : []),
+  ], leg, async (v) => {
+    const docs = await saveDocs(leg.docs || [], v.docs);
+    if (docs === false) return false;
+    Object.assign(leg, v, { docs });
     if (!id) data.legs.push({ id: uid(), ...leg });
-  }, id ? () => { data.legs = data.legs.filter((l) => l.id !== id); } : null);
+  }, id ? () => { deleteDocs(leg.docs); data.legs = data.legs.filter((l) => l.id !== id); } : null);
+}
+
+/* ---------- Dokumente (Tickets, Buchungen) ----------
+   Liegen auf dem Server unter api/files/<id>.<endung>; im Stand steht nur
+   { id, name, ext }. Einmal geladen bleiben sie offline verfügbar. */
+const DOC_EXTS = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'pkpass'];
+const DOC_MAX = 20 * 1024 * 1024;
+const DOC_CACHE = 'interrail2027-files';
+const docUrl = (d) => `api/files/${d.id}.${d.ext}`;
+const docIcon = (d) => d.ext === 'pdf' ? '📄' : d.ext === 'pkpass' ? '🎫' : '🖼️';
+const canDocs = () => Sync.mode === 'server';
+
+function docLinks(docs) {
+  if (!docs?.length) return '';
+  return `<div class="doc-links">${docs.map((d) => `
+    <a class="doc-link" href="${esc(docUrl(d))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${docIcon(d)} ${esc(d.name)}</a>`).join('')}</div>`;
+}
+
+/* Neue Dateien hochladen, entfernte löschen; liefert die neue Liste oder false */
+async function saveDocs(oldDocs = [], v) {
+  if (!v) return oldDocs;
+  for (const f of v.files) {
+    const ext = (f.name.split('.').pop() || '').toLowerCase();
+    if (!DOC_EXTS.includes(ext)) { alert(`„${f.name}“ geht leider nicht – nur PDF, Bilder oder Wallet-Tickets.`); return false; }
+    if (f.size > DOC_MAX) { alert(`„${f.name}“ ist grösser als 20 MB.`); return false; }
+  }
+  const added = [];
+  try {
+    for (const f of v.files) {
+      const d = { id: uid() + uid(), name: f.name, ext: f.name.split('.').pop().toLowerCase() };
+      const res = await fetch(docUrl(d), { method: 'PUT', body: f });
+      if (!res.ok) throw new Error(`„${f.name}“ konnte nicht hochgeladen werden`);
+      added.push(d);
+    }
+  } catch (err) {
+    added.forEach(deleteDoc);
+    alert(`${err instanceof TypeError ? 'Keine Verbindung zum Server' : err.message}.\nFürs Hochladen braucht es Internet – versuch es gleich nochmal.`);
+    return false;
+  }
+  const keepIds = v.keep.map((d) => d.id);
+  oldDocs.filter((d) => !keepIds.includes(d.id)).forEach(deleteDoc);
+  return [...v.keep, ...added];
+}
+function deleteDoc(d) {
+  if (window.caches) caches.open(DOC_CACHE).then((c) => c.delete(new URL(docUrl(d), location.href))).catch(() => {});
+  fetch(docUrl(d), { method: 'DELETE' }).catch(() => {});
+}
+const deleteDocs = (docs) => (docs || []).forEach(deleteDoc);
+
+/* Alle Dokumente vorsorglich aufs Handy laden, damit Tickets im Zug ohne Netz gehen */
+let precaching = false;
+async function precacheDocs() {
+  if (precaching || !window.caches || !navigator.onLine) return;
+  precaching = true;
+  try {
+    const all = [
+      ...data.activities.flatMap((a) => content(a).docs || []),
+      ...data.legs.flatMap((l) => l.docs || []),
+      ...data.stops.flatMap((s) => s.stay?.docs || []),
+    ];
+    const cache = await caches.open(DOC_CACHE);
+    for (const d of all) {
+      const url = new URL(docUrl(d), location.href);
+      if (await cache.match(url)) continue;
+      const res = await fetch(url);
+      if (res.ok) await cache.put(url, res);
+    }
+  } catch { /* nächstes Mal wieder */ } finally { precaching = false; }
 }
 
 /* ---------- Unternehmungen ---------- */
@@ -293,7 +375,7 @@ const decodeSecret = (s) => {
   try { return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)))); }
   catch { return { title: '', notes: '', link: '' }; }
 };
-const content = (a) => a.surprise ? decodeSecret(a.secret) : { title: a.title, notes: a.notes, link: a.link };
+const content = (a) => a.surprise ? decodeSecret(a.secret) : { title: a.title, notes: a.notes, link: a.link, docs: a.docs };
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const isRevealDay = (a) => !a.surprise.reveal || todayISO() >= a.surprise.reveal;
 /* Ob ein Geschenk geöffnet ist, merkt sich jedes Handy selbst (wird nicht
@@ -334,6 +416,7 @@ function renderGift(a) {
           <div class="gift-note small">${note}${role === 'giver' ? ` · <button class="linkish small" data-rewrap="${a.id}">einpacken</button>` : ''}</div>
           ${c.notes ? `<details class="note-toggle small" onclick="event.stopPropagation()"><summary>Notiz</summary><div class="muted">${nl2br(c.notes)}</div></details>` : ''}
           ${safeUrl(c.link) ? `<a class="small" href="${esc(c.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Link ↗</a>` : ''}
+          ${docLinks(c.docs)}
         </div>
       </div>`;
   }
@@ -395,6 +478,7 @@ function renderFixedItem(a) {
         <div class="title">📌 ${esc(c.title)}</div>
         ${c.notes ? `<details class="note-toggle small" onclick="event.stopPropagation()"><summary>Notiz</summary><div class="muted">${nl2br(c.notes)}</div></details>` : ''}
         ${safeUrl(c.link) ? `<a class="small" href="${esc(c.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Link ↗</a>` : ''}
+          ${docLinks(c.docs)}
       </div>
     </div>`;
 }
@@ -530,16 +614,19 @@ function editAct(id, stopId, preset = {}) {
     { row: [{ key: 'date', label: 'Datum', type: 'date' }, { key: 'time', label: 'Uhrzeit', placeholder: '19:20 oder „frei“' }], group: 'fix-detail' },
     { key: 'link', label: 'Link', type: 'url', placeholder: 'https://…' },
     { key: 'notes', label: 'Notizen (Adresse, Preis, Buchungsnr. …)', type: 'textarea' },
+    ...(canDocs() ? [{ key: 'docs', label: 'Dokumente (Tickets, Buchung …)', type: 'docs', group: 'fix-detail' }] : []),
     ...(s ? [
       { key: 'sReveal', label: `${s.for} kann es öffnen ab`, type: 'date' },
       { key: 'sTeaser', label: 'Hinweis, den man vorher schon sieht (optional)', placeholder: 'z. B. „Badesachen mitnehmen“' },
     ] : []),
-  ], values, (v) => {
-    const target = id ? a : { id: uid(), done: false };
+  ], values, async (v) => {
     const fixed = s ? true : v.fixed;
+    const docs = await saveDocs(c.docs || [], fixed ? v.docs : { keep: [], files: [] });
+    if (docs === false) return false;
+    const target = id ? a : { id: uid(), done: false };
     Object.assign(target, { stopId: v.stopId, fixed, date: fixed ? v.date : '', time: fixed ? v.time : '' });
     delete target.cat;
-    const inner = { title: v.title, notes: v.notes, link: v.link };
+    const inner = { title: v.title, notes: v.notes, link: v.link, docs };
     if (s) {
       target.surprise = { ...s, reveal: v.sReveal, teaser: v.sTeaser };
       delete target.surprise.opened;
@@ -550,6 +637,7 @@ function editAct(id, stopId, preset = {}) {
     if (!id) data.activities.push(target);
   }, id ? () => {
     if (s && !confirm('Diese Überraschung wirklich löschen?')) return false;
+    deleteDocs(c.docs);
     data.activities = data.activities.filter((x) => x.id !== id);
   } : null);
 
@@ -999,6 +1087,13 @@ function openForm(title, fields, values, onSave, onDelete) {
           <div class="photo-pick" data-id="${esc(id)}"><img src="api/photos/${esc(id)}_t.jpg" alt=""><button type="button" class="photo-x" aria-label="Foto entfernen">✕</button></div>`).join('')}</div>
         <label class="btn ghost small photo-add">📷 Fotos hinzufügen<input type="file" accept="image/*" multiple hidden></label>
       </div>`;
+    if (f.type === 'docs') return `
+      <div class="field doc-field" data-key="${f.key}"${f.group ? ` data-group="${f.group}"` : ''}>
+        <div>${esc(f.label)}</div>
+        <div class="doc-picks">${(v || []).map((d) => `
+          <div class="doc-pick" data-id="${esc(d.id)}"><span>${docIcon(d)} ${esc(d.name)}</span><button type="button" class="photo-x" aria-label="Dokument entfernen">✕</button></div>`).join('')}</div>
+        <label class="btn ghost small photo-add">📎 Dokument hinzufügen<input type="file" accept=".pdf,.pkpass,image/*,application/pdf" multiple hidden></label>
+      </div>`;
     if (f.type === 'checkbox') return `<label class="inline"${f.group ? ` data-group="${f.group}"` : ''}><input type="checkbox" name="${f.key}" ${v ? 'checked' : ''}> ${esc(f.label)}</label>`;
     let input;
     if (f.type === 'textarea') input = `<textarea name="${f.key}" ${ph}>${esc(v)}</textarea>`;
@@ -1031,6 +1126,28 @@ function openForm(title, fields, values, onSave, onDelete) {
     };
   });
 
+  // Dokument-Felder
+  document.querySelectorAll('#modal-fields .doc-field').forEach((df) => {
+    df._files = [];
+    const picks = df.querySelector('.doc-picks');
+    picks.onclick = (e) => {
+      const pick = e.target.closest('.photo-x')?.closest('.doc-pick');
+      if (!pick) return;
+      if (pick._file) df._files = df._files.filter((f) => f !== pick._file);
+      pick.remove();
+    };
+    df.querySelector('input[type=file]').onchange = (e) => {
+      for (const file of e.target.files) {
+        df._files.push(file);
+        const div = document.createElement('div');
+        div.className = 'doc-pick new'; div._file = file;
+        div.innerHTML = `<span>📎 ${esc(file.name)}</span><button type="button" class="photo-x" aria-label="Dokument entfernen">✕</button>`;
+        picks.appendChild(div);
+      }
+      e.target.value = '';
+    };
+  });
+
   const del = $('#modal-delete');
   del.style.display = onDelete ? '' : 'none';
   del.onclick = () => {
@@ -1043,6 +1160,12 @@ function openForm(title, fields, values, onSave, onDelete) {
     const form = e.target;
     const out = {};
     flat.forEach((f) => {
+      if (f.type === 'docs') {
+        const df = form.querySelector(`.doc-field[data-key="${f.key}"]`);
+        const old = values?.[f.key] || [];
+        out[f.key] = { keep: [...df.querySelectorAll('.doc-pick[data-id]')].map((p) => old.find((d) => d.id === p.dataset.id)), files: df._files };
+        return;
+      }
       if (f.type === 'photos') {
         const pf = form.querySelector(`.photo-field[data-key="${f.key}"]`);
         out[f.key] = { keep: [...pf.querySelectorAll('.photo-pick[data-id]')].map((p) => p.dataset.id), files: pf._files };
@@ -1122,7 +1245,7 @@ const Sync = {
   busy: false, again: false, timer: null, listening: false, needsRender: false,
 
   persist() { localStorage.setItem(SYNC_KEY, JSON.stringify(this.meta)); },
-  setState(s) { this.state = s; renderSyncStatus(); },
+  setState(s) { this.state = s; renderSyncStatus(); if (s === 'ok') precacheDocs(); },
 
   async start() {
     let res;
