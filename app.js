@@ -153,13 +153,21 @@ function renderAblauf() {
     const dates = [s.arrive && `an ${fmtDate(s.arrive)}`, s.depart && `ab ${fmtDate(s.depart)}`, n != null && `${n} ${n === 1 ? 'Nacht' : 'Nächte'}`].filter(Boolean).join(' · ');
 
     parts.push(`
-      <article class="card stop" id="stop-${s.id}">
+      <article class="card stop ${isCollapsed(s.id) ? 'collapsed' : ''}" id="stop-${s.id}">
         <div class="row between">
-          <div class="row"><span class="flag">${esc(s.flag)}</span>
-            <div><h3>${esc(s.city)}</h3><div class="stop-dates">${dates || 'Daten noch offen'}</div></div>
-          </div>
+          <${s.home ? 'div class="stop-toggle fixed-open"' : `button class="stop-toggle" data-toggle-stop="${s.id}" aria-expanded="${!isCollapsed(s.id)}"`}>
+            <span class="flag">${esc(s.flag)}</span>
+            <span class="stop-head"><h3>${esc(s.city)}</h3><span class="stop-dates">${dates || 'Daten noch offen'}</span></span>
+            ${s.home ? '' : '<span class="chevron" aria-hidden="true">›</span>'}
+          </${s.home ? 'div' : 'button'}>
           <button class="btn small ghost" data-edit-stop="${s.id}">Bearbeiten</button>
         </div>
+        <div class="stop-summary small muted">${[
+          st.name && `🏨 ${esc(st.name)}`,
+          fixed.length && `📌 ${fixed.length} ${fixed.length === 1 ? 'Termin' : 'Termine'}`,
+          ideas.length && `💡 ${ideas.length} ${ideas.length === 1 ? 'Idee' : 'Ideen'}`,
+        ].filter(Boolean).join(' · ') || 'Noch nichts geplant'}</div>
+        <div class="stop-body">
         ${s.notes ? `<p class="small">${nl2br(s.notes)}</p>` : ''}
         ${s.home && !st.name ? '' : `
         <div class="sub-block" data-edit-stay="${s.id}" style="cursor:pointer">
@@ -183,6 +191,7 @@ function renderAblauf() {
             <button class="linkish small" data-goto-acts="${s.id}">💡 ${ideas.length ? `${ideas.length} ${ideas.length === 1 ? 'Idee' : 'Ideen'}` : 'Ideen sammeln'} →</button>
           </div>
         </div>`}
+        </div>
       </article>`);
 
     const next = data.stops[i + 1];
@@ -213,7 +222,24 @@ function renderAblauf() {
     </div>`;
 }
 
+/* Zugeklappte Stationen merkt sich jedes Handy selbst */
+const COLLAPSE_KEY = 'interrail2027-collapsed';
+const collapsedSet = () => { try { return new Set(JSON.parse(localStorage.getItem(COLLAPSE_KEY)) || []); } catch { return new Set(); } };
+const isCollapsed = (id) => collapsedSet().has(id);
+function setCollapsed(id, on) {
+  const set = collapsedSet();
+  on ? set.add(id) : set.delete(id);
+  localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...set]));
+}
+
 function bindAblauf() {
+  document.querySelectorAll('[data-toggle-stop]').forEach((b) => b.onclick = () => {
+    const card = b.closest('.stop');
+    const on = !card.classList.contains('collapsed');
+    card.classList.toggle('collapsed', on);
+    b.setAttribute('aria-expanded', String(!on));
+    setCollapsed(b.dataset.toggleStop, on);
+  });
   document.querySelectorAll('[data-edit-stop]').forEach((b) => b.onclick = () => editStop(b.dataset.editStop));
   document.querySelectorAll('[data-edit-stay]').forEach((b) => b.onclick = () => editStay(b.dataset.editStay));
   document.querySelectorAll('[data-edit-leg]').forEach((b) => b.onclick = () => editLeg(b.dataset.editLeg));
@@ -309,7 +335,7 @@ const canDocs = () => Sync.mode === 'server';
 function docLinks(docs) {
   if (!docs?.length) return '';
   return `<div class="doc-links">${docs.map((d) => `
-    <a class="doc-link" href="${esc(docUrl(d))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${docIcon(d)} ${esc(d.name)}</a>`).join('')}</div>`;
+    <a class="doc-link" href="${esc(docUrl(d))}" target="_blank" rel="noopener" onclick="event.stopPropagation()"><span aria-hidden="true">${docIcon(d)}</span><span class="doc-name">${esc(d.name)}</span></a>`).join('')}</div>`;
 }
 
 /* Neue Dateien hochladen, entfernte löschen; liefert die neue Liste oder false */
@@ -522,6 +548,7 @@ function bindUnternehmungen() {
   document.querySelectorAll('[data-filter]').forEach((b) => b.onclick = () => { actFilter = b.dataset.filter; render(); });
   document.querySelectorAll('[data-add-act]').forEach((b) => b.onclick = () => editAct(null, b.dataset.addAct));
   document.querySelectorAll('[data-goto-ablauf]').forEach((b) => b.onclick = () => {
+    setCollapsed(b.dataset.gotoAblauf, false);
     show('ablauf');
     const card = document.getElementById('stop-' + b.dataset.gotoAblauf);
     if (card) { card.scrollIntoView({ block: 'start' }); card.classList.add('flash'); }

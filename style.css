@@ -357,3 +357,26 @@ ul.tips li { margin-bottom: 6px; }
 }
 .doc-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-pick .photo-x { position: static; flex-shrink: 0; }
+
+/* Belege nicht über den Rand */
+.fixed-what, .leg, .sub-block { min-width: 0; }
+.doc-links { min-width: 0; max-width: 100%; }
+.doc-link { min-width: 0; }
+.doc-link .doc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Stationen zuklappen */
+.stop-toggle {
+  display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0;
+  background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.stop-head { display: flex; flex-direction: column; min-width: 0; }
+.stop-head h3 { margin: 0 0 2px; }
+.chevron {
+  font-size: 1.5rem; line-height: 1; color: var(--muted); transform: rotate(90deg);
+  transition: transform .2s ease; margin-left: auto; flex-shrink: 0;
+}
+.stop.collapsed .chevron { transform: rotate(0deg); }
+.stop-summary { display: none; margin-top: 8px; }
+.stop.collapsed .stop-summary { display: block; }
+.stop.collapsed .stop-body { display: none; }
+.stop-toggle.fixed-open { cursor: default; }
