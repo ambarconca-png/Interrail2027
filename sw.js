@@ -1,6 +1,6 @@
 // Offline-Cache: App-Dateien werden beim ersten Besuch gespeichert.
 // Bei Änderungen an den Dateien die Versionsnummer erhöhen.
-const CACHE = 'interrail2027-v18';
+const CACHE = 'interrail2027-v19';
 const PHOTO_CACHE = 'interrail2027-photos';
 const FILE_CACHE = 'interrail2027-files'; // Tickets & Dokumente, offline verfügbar
 // PDF-Anzeige (pdf.js): ändert sich nur bei einer neuen Bibliotheks-Version

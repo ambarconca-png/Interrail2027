@@ -330,6 +330,10 @@ const DOC_MAX = 20 * 1024 * 1024;
 const DOC_CACHE = 'interrail2027-files';
 const docUrl = (d) => `api/files/${d.id}.${d.ext}`;
 const docIcon = (d) => d.ext === 'pdf' ? '📄' : d.ext === 'pkpass' ? '🎫' : '🖼️';
+// Im Formular ohne Endung bearbeiten; leer oder unverändert = bisheriger Name
+const docBase = (name) => name.replace(/\.[a-z0-9]{2,6}$/i, '');
+const docRow = (name) => `<input type="text" class="doc-rename" value="${esc(docBase(name))}" aria-label="Name des Dokuments" autocomplete="off"><button type="button" class="photo-x" aria-label="Dokument entfernen">✕</button>`;
+const docNewName = (pick, old) => { const v = pick.querySelector('.doc-rename').value.trim(); return !v || v === docBase(old) ? old : v; };
 const canDocs = () => Sync.mode === 'server';
 
 function docLinks(docs) {
@@ -378,7 +382,7 @@ async function openDoc(link) {
   } catch { if (!closed) message('Das Dokument konnte nicht geladen werden. Ohne Internet gehen nur Dokumente, die schon auf diesem Handy sind.'); return; }
   if (closed) return;
 
-  const file = new File([blob], name, { type: blob.type });
+  const file = new File([blob], name.toLowerCase().endsWith('.' + ext) ? name : `${name}.${ext}`, { type: blob.type });
   if (navigator.canShare?.({ files: [file] })) {
     const share = box.querySelector('.dv-share');
     share.hidden = false;
@@ -430,15 +434,15 @@ async function openDoc(link) {
 /* Neue Dateien hochladen, entfernte löschen; liefert die neue Liste oder false */
 async function saveDocs(oldDocs = [], v) {
   if (!v) return oldDocs;
-  for (const f of v.files) {
+  for (const { file: f } of v.files) {
     const ext = (f.name.split('.').pop() || '').toLowerCase();
     if (!DOC_EXTS.includes(ext)) { alert(`„${f.name}“ geht leider nicht – nur PDF, Bilder oder Wallet-Tickets.`); return false; }
     if (f.size > DOC_MAX) { alert(`„${f.name}“ ist grösser als 20 MB.`); return false; }
   }
   const added = [];
   try {
-    for (const f of v.files) {
-      const d = { id: uid() + uid(), name: f.name, ext: f.name.split('.').pop().toLowerCase() };
+    for (const { file: f, name } of v.files) {
+      const d = { id: uid() + uid(), name, ext: f.name.split('.').pop().toLowerCase() };
       const res = await fetch(docUrl(d), { method: 'PUT', body: f });
       if (!res.ok) throw new Error(`„${f.name}“ konnte nicht hochgeladen werden`);
       added.push(d);
@@ -1207,7 +1211,7 @@ function openForm(title, fields, values, onSave, onDelete) {
       <div class="field doc-field" data-key="${f.key}"${f.group ? ` data-group="${f.group}"` : ''}>
         <div>${esc(f.label)}</div>
         <div class="doc-picks">${(v || []).map((d) => `
-          <div class="doc-pick" data-id="${esc(d.id)}"><span>${docIcon(d)} ${esc(d.name)}</span><button type="button" class="photo-x" aria-label="Dokument entfernen">✕</button></div>`).join('')}</div>
+          <div class="doc-pick" data-id="${esc(d.id)}"><span>${docIcon(d)}</span>${docRow(d.name)}</div>`).join('')}</div>
         <label class="btn ghost small photo-add">📎 Dokument hinzufügen<input type="file" accept=".pdf,.pkpass,image/*,application/pdf" multiple hidden></label>
       </div>`;
     if (f.type === 'checkbox') return `<label class="inline"${f.group ? ` data-group="${f.group}"` : ''}><input type="checkbox" name="${f.key}" ${v ? 'checked' : ''}> ${esc(f.label)}</label>`;
@@ -1244,20 +1248,17 @@ function openForm(title, fields, values, onSave, onDelete) {
 
   // Dokument-Felder
   document.querySelectorAll('#modal-fields .doc-field').forEach((df) => {
-    df._files = [];
     const picks = df.querySelector('.doc-picks');
     picks.onclick = (e) => {
       const pick = e.target.closest('.photo-x')?.closest('.doc-pick');
       if (!pick) return;
-      if (pick._file) df._files = df._files.filter((f) => f !== pick._file);
       pick.remove();
     };
     df.querySelector('input[type=file]').onchange = (e) => {
       for (const file of e.target.files) {
-        df._files.push(file);
         const div = document.createElement('div');
         div.className = 'doc-pick new'; div._file = file;
-        div.innerHTML = `<span>📎 ${esc(file.name)}</span><button type="button" class="photo-x" aria-label="Dokument entfernen">✕</button>`;
+        div.innerHTML = `<span>📎</span>${docRow(file.name)}`;
         picks.appendChild(div);
       }
       e.target.value = '';
@@ -1279,7 +1280,8 @@ function openForm(title, fields, values, onSave, onDelete) {
       if (f.type === 'docs') {
         const df = form.querySelector(`.doc-field[data-key="${f.key}"]`);
         const old = values?.[f.key] || [];
-        out[f.key] = { keep: [...df.querySelectorAll('.doc-pick[data-id]')].map((p) => old.find((d) => d.id === p.dataset.id)), files: df._files };
+        out[f.key] = { keep: [...df.querySelectorAll('.doc-pick[data-id]')].map((p) => { const d = old.find((x) => x.id === p.dataset.id); return { ...d, name: docNewName(p, d.name) }; }),
+          files: [...df.querySelectorAll('.doc-pick.new')].map((p) => ({ file: p._file, name: docNewName(p, p._file.name) })) };
         return;
       }
       if (f.type === 'photos') {

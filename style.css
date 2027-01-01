@@ -397,3 +397,5 @@ ul.tips li { margin-bottom: 6px; }
 .dv-page { display: block; width: 100%; height: auto; margin-bottom: 8px; background: #fff; cursor: zoom-in; }
 .dv-body.zoomed .dv-page { width: 250%; max-width: none; cursor: zoom-out; }
 .dv-msg { color: #fff; text-align: center; padding: 48px 24px; line-height: 1.5; }
+
+.doc-pick .doc-rename { flex: 1; min-width: 0; width: auto; margin: 0; padding: 8px 10px; background: var(--card, #fff); }
