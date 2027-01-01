@@ -222,7 +222,8 @@ const PUBLIC_FILES = new Set(['/index.html', '/style.css', '/app.js', '/sw.js', 
 
 async function serveStatic(req, res, pathname) {
   if (pathname === '/') pathname = '/index.html';
-  if (!PUBLIC_FILES.has(pathname) && !/^\/icons\/[\w.-]+\.(png|svg)$/.test(pathname)) return send(res, 404, 'Nicht gefunden');
+  if (!PUBLIC_FILES.has(pathname) && !/^\/icons\/[\w.-]+\.(png|svg)$/.test(pathname)
+    && !/^\/vendor\/(fonts\/)?[\w.-]+\.(js|pfb)$/.test(pathname)) return send(res, 404, 'Nicht gefunden');
   try {
     const file = await fs.readFile(path.join(PUBLIC_DIR, pathname));
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(pathname)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });

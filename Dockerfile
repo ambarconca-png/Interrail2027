@@ -9,6 +9,7 @@ RUN cd server && npm ci --omit=dev --no-audit --no-fund
 COPY server/server.mjs ./server/
 COPY index.html style.css app.js sw.js manifest.webmanifest ./public/
 COPY icons ./public/icons
+COPY vendor ./public/vendor
 
 USER node
 EXPOSE 3000

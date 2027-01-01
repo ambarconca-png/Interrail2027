@@ -326,7 +326,7 @@ ul.tips li { margin-bottom: 6px; }
   position: absolute; border: 0; background: rgba(255,255,255,.15); color: #fff; border-radius: 50%;
   width: 44px; height: 44px; font-size: 1.6rem; cursor: pointer;
 }
-.lb-close { top: calc(env(safe-area-inset-top) + 12px); right: 12px; font-size: 1.1rem !important; }
+.lightbox .lb-close { top: calc(env(safe-area-inset-top) + 12px); right: 12px; width: auto; padding: 0 16px; border-radius: 999px; font-size: 1rem; font-weight: 600; background: #fff; color: #1f3a5f; }
 .lb-prev { left: 10px; top: 50%; transform: translateY(-50%); }
 .lb-next { right: 10px; top: 50%; transform: translateY(-50%); }
 .lb-count { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 16px); color: #fff; font-size: .9rem; opacity: .8; }
@@ -380,3 +380,20 @@ ul.tips li { margin-bottom: 6px; }
 .stop.collapsed .stop-summary { display: block; }
 .stop.collapsed .stop-body { display: none; }
 .stop-toggle.fixed-open { cursor: default; }
+
+/* Dokument-Ansicht in der App */
+.no-scroll, .no-scroll body { overflow: hidden; }
+.doc-viewer { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; background: #2b2f36; }
+.dv-bar {
+  display: flex; align-items: center; gap: 10px; flex-shrink: 0; color: #fff; background: #1f3a5f;
+  padding: calc(env(safe-area-inset-top) + 8px) 12px 8px;
+}
+.dv-bar button {
+  min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; flex-shrink: 0;
+  background: rgba(255,255,255,.2); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+}
+.dv-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; }
+.dv-body { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: env(safe-area-inset-bottom); }
+.dv-page { display: block; width: 100%; height: auto; margin-bottom: 8px; background: #fff; cursor: zoom-in; }
+.dv-body.zoomed .dv-page { width: 250%; max-width: none; cursor: zoom-out; }
+.dv-msg { color: #fff; text-align: center; padding: 48px 24px; line-height: 1.5; }

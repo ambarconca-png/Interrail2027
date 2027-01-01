@@ -335,7 +335,96 @@ const canDocs = () => Sync.mode === 'server';
 function docLinks(docs) {
   if (!docs?.length) return '';
   return `<div class="doc-links">${docs.map((d) => `
-    <a class="doc-link" href="${esc(docUrl(d))}" target="_blank" rel="noopener" onclick="event.stopPropagation()"><span aria-hidden="true">${docIcon(d)}</span><span class="doc-name">${esc(d.name)}</span></a>`).join('')}</div>`;
+    <a class="doc-link" href="${esc(docUrl(d))}" data-name="${esc(d.name)}" onclick="event.stopPropagation(); event.preventDefault(); openDoc(this)"><span aria-hidden="true">${docIcon(d)}</span><span class="doc-name">${esc(d.name)}</span></a>`).join('')}</div>`;
+}
+
+/* Dokument in der App anzeigen. Als Home-Bildschirm-App hat das iPhone keinen
+   Zurück-Knopf – ein normaler Link würde die App durch die Datei ersetzen. */
+let pdfLib;
+const loadPdfLib = () => pdfLib ||= import('./vendor/pdf.min.js').then((lib) => {
+  lib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.js', location.href).href;
+  return lib;
+}).catch((err) => { pdfLib = null; throw err; });
+
+async function openDoc(link) {
+  const url = link.href, name = link.dataset.name, ext = url.split('.').pop();
+  const box = document.createElement('div');
+  box.className = 'doc-viewer';
+  box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', name);
+  box.innerHTML = `
+    <div class="dv-bar"><button class="dv-close">✕ Schliessen</button><span class="dv-name">${esc(name)}</span><button class="dv-share" hidden>Teilen</button></div>
+    <div class="dv-body"><p class="dv-msg">Wird geladen …</p></div>`;
+  const body = box.querySelector('.dv-body');
+  let closed = false, objUrl = null, task = null;
+  const close = () => {
+    closed = true;
+    box.remove(); document.removeEventListener('keydown', onKey);
+    document.documentElement.classList.remove('no-scroll');
+    if (objUrl) URL.revokeObjectURL(objUrl);
+    task?.destroy();
+  };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const message = (t) => { body.innerHTML = `<p class="dv-msg">${esc(t)}</p>`; };
+  box.querySelector('.dv-close').onclick = close;
+  document.addEventListener('keydown', onKey);
+  document.documentElement.classList.add('no-scroll');
+  document.body.appendChild(box);
+
+  let blob;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(res.status);
+    blob = await res.blob();
+  } catch { if (!closed) message('Das Dokument konnte nicht geladen werden. Ohne Internet gehen nur Dokumente, die schon auf diesem Handy sind.'); return; }
+  if (closed) return;
+
+  const file = new File([blob], name, { type: blob.type });
+  if (navigator.canShare?.({ files: [file] })) {
+    const share = box.querySelector('.dv-share');
+    share.hidden = false;
+    share.onclick = () => navigator.share({ files: [file] }).catch(() => {});
+  }
+  // Antippen vergrössert (z. B. für den QR-Code), nochmals antippen verkleinert
+  const zoom = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height, el = e.currentTarget;
+    body.classList.toggle('zoomed');
+    body.scrollLeft = el.offsetLeft + fx * el.offsetWidth - body.clientWidth / 2;
+    body.scrollTop = el.offsetTop + fy * el.offsetHeight - body.clientHeight / 2;
+  };
+  const failed = 'Dieses Dokument kann hier nicht angezeigt werden.'
+    + (box.querySelector('.dv-share').hidden ? '' : ' Über „Teilen“ kannst du es in einer anderen App öffnen.');
+
+  if (ext === 'pkpass') {
+    body.innerHTML = `<p class="dv-msg">🎫 Wallet-Ticket<br><br><a class="btn primary" href="${esc(url)}">In Wallet öffnen</a></p>`;
+  } else if (ext === 'pdf') {
+    try {
+      const lib = await loadPdfLib();
+      if (closed) return;
+      task = lib.getDocument({ data: await blob.arrayBuffer(), standardFontDataUrl: new URL('vendor/fonts/', location.href).href, isEvalSupported: false });
+      const pdf = await task.promise;
+      const width = pdf.numPages <= 5 ? 1600 : 1000; // scharf genug zum Scannen, ohne den Speicher zu füllen
+      for (let n = 1; n <= pdf.numPages && !closed; n++) {
+        const page = await pdf.getPage(n);
+        const viewport = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width });
+        const canvas = document.createElement('canvas');
+        canvas.width = viewport.width; canvas.height = viewport.height;
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+        if (closed) return;
+        if (n === 1) body.innerHTML = '';
+        canvas.className = 'dv-page'; canvas.onclick = zoom;
+        canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', `Seite ${n} von ${pdf.numPages}`);
+        body.appendChild(canvas);
+      }
+    } catch (err) { if (!closed) { console.error(err); message(failed); } }
+  } else {
+    objUrl = URL.createObjectURL(blob);
+    const img = new Image();
+    img.className = 'dv-page'; img.alt = name; img.onclick = zoom;
+    img.onload = () => { if (!closed) body.replaceChildren(img); };
+    img.onerror = () => { if (!closed) message(failed); };
+    img.src = objUrl;
+  }
 }
 
 /* Neue Dateien hochladen, entfernte löschen; liefert die neue Liste oder false */
@@ -811,7 +900,7 @@ function openLightbox(photos, index) {
   box.innerHTML = `
     <img alt="">
     ${photos.length > 1 ? '<button class="lb-prev" aria-label="Vorheriges Foto">‹</button><button class="lb-next" aria-label="Nächstes Foto">›</button>' : ''}
-    <button class="lb-close" aria-label="Schliessen">✕</button>
+    <button class="lb-close">✕ Schliessen</button>
     <div class="lb-count"></div>`;
   const img = box.querySelector('img');
   const showAt = (i) => {
